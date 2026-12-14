@@ -163,7 +163,7 @@ export function SeatNode({
     return (
       <div
         data-testid={`seat-${player.id}`}
-        className={`relative flex items-end justify-center gap-3 sm:gap-4 ${
+        className={`self-seat relative flex items-end justify-center gap-3 sm:gap-4 ${
           impactFx ? 'z-50' : ''
         } ${isNewlyJoined ? 'animate-seat-enter' : ''}`}
       >

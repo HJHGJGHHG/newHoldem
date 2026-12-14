@@ -133,6 +133,7 @@ export default function App() {
   });
 
   const [screen, setScreen] = useState<"title" | "playing">("title");
+  const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [table, setTable] = useState<ClientTableView | null>(null);
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [lobbyFadingOut, setLobbyFadingOut] = useState(false);
@@ -1196,7 +1197,7 @@ export default function App() {
     <div className="relative min-h-dvh bg-[#090B0C]">
       {/* Desktop (>=768px) Three.js 3D Poker Table; falls back cleanly to 2D if WebGL is unavailable */}
       {use3D && (
-        <div className="fixed inset-0 z-0">
+        <div className={`fixed inset-0 z-0 ${analyticsOpen && !isLobby ? "md:right-[410px]" : ""}`}>
           <PokerScene3D
             table={table}
             myPlayerId={playerId}
@@ -1213,6 +1214,7 @@ export default function App() {
       ) : (
         <div className="pointer-events-none animate-table-enter">
           <PokerTable
+            onAnalyticsOpenChange={setAnalyticsOpen}
             table={table}
             myPlayerId={playerId}
             leaderboard={leaderboard}

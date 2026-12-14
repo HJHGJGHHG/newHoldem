@@ -854,14 +854,15 @@ function PokerScene3DInner({
       onLand?: () => void
     ) {
       const mesh = factory.createCardMesh(card);
-      mesh.position.copy(SHOE_WORLD_POS);
+      const origin = flipToFaceUp ? new THREE.Vector3(to.x, to.y + 0.3, to.z) : SHOE_WORLD_POS.clone();
+      mesh.position.copy(origin);
       mesh.rotation.set(0, -0.45, Math.PI);
       mesh.visible = false;
       dynamicGroup.add(mesh);
 
       flyingCards.push({
         mesh,
-        from: SHOE_WORLD_POS.clone(),
+        from: origin,
         to: to.clone(),
         targetRotY,
         flipToFaceUp,
@@ -1312,7 +1313,7 @@ function PokerScene3DInner({
           const existingCards = holeCardMeshes.get(p.id);
 
           // Keep revealed folded player's hole cards visible at showdown if they clicked 亮牌
-          const hideFoldedCards = p.folded && !(t.phase === 'showdown' && p.revealed);
+          const hideFoldedCards = p.id === selfId || Boolean(p.holeCards?.length) || (p.folded && !(t.phase === 'showdown' && p.revealed));
           if (!p.inHand || hideFoldedCards) {
             if (existingCards) {
               existingCards.forEach((m) => dynamicGroup.remove(m));
@@ -1496,6 +1497,8 @@ function PokerScene3DInner({
       cameraGoalFnRef.current?.();
     };
     window.addEventListener('resize', onResize);
+    const resizeObserver = new ResizeObserver(onResize);
+    resizeObserver.observe(container);
 
     const startTimeMs = performance.now();
     let lastTimeMs = startTimeMs;
@@ -1911,6 +1914,7 @@ function PokerScene3DInner({
       cancelAnimationFrame(frameId);
       clearTimeout(softwareTimerId);
       window.removeEventListener('resize', onResize);
+      resizeObserver.disconnect();
       document.removeEventListener('visibilitychange', onVisibilityChange);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);

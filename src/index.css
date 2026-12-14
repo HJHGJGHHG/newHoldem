@@ -498,3 +498,43 @@ input[type='range'].poker-slider::-moz-range-thumb:hover {
     animation: none;
   }
 }
+
+/* Keep the hand and action controls in the available table column. */
+.table-action-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+@media (min-width: 768px) {
+  .table-action-zone {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
+    align-items: end;
+    min-height: 150px;
+  }
+  .table-action-zone .self-seat {
+    justify-content: flex-start;
+  }
+}
+
+@media (min-width: 768px) {
+  .dense-seats {
+    display: grid;
+    width: 100%;
+    gap: 4px;
+    justify-content: start;
+    overflow-x: auto;
+    padding: 14px 2px 4px;
+    margin-top: -14px;
+  }
+  .dense-seats [data-seat-anchor] {
+    min-width: 0;
+    width: 100%;
+  }
+  .dense-seats [data-seat-anchor] > .flex {
+    gap: 4px;
+  }
+  .dense-seats [data-seat-anchor] button[data-testid^="nudge-avatar"] {
+    display: none;
+  }
+}

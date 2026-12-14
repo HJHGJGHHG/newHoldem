@@ -332,6 +332,7 @@ export interface TableState {
   startingChips: number;
   allowRebuy: boolean;
   botAutoReveal?: boolean;
+  pendingBotRemovals?: string[];
   dealerSeatIndex: number;
   smallBlindSeatIndex: number | null;
   bigBlindSeatIndex: number | null;
@@ -398,6 +399,7 @@ export interface ClientTableView {
   startingChips: number;
   allowRebuy: boolean;
   botAutoReveal?: boolean;
+  pendingBotRemovals?: string[];
   dealerSeatIndex: number;
   smallBlindSeatIndex: number | null;
   bigBlindSeatIndex: number | null;

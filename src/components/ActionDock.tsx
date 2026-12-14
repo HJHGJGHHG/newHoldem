@@ -4,6 +4,7 @@ import type { AvailableActions, PlayerAction } from '../shared/types';
 
 interface ActionDockProps {
   available: AvailableActions | null;
+  secondsRemaining?: number | null;
   pot: number;
   bigBlind: number;
   myCurrentBet?: number;
@@ -17,6 +18,7 @@ interface ActionDockProps {
 
 export function ActionDock({
   available,
+  secondsRemaining,
   pot,
   bigBlind,
   myCurrentBet = 0,
@@ -162,7 +164,7 @@ export function ActionDock({
             data-testid={disabled ? 'action-dock-reconnecting' : 'action-dock-turn-label'}
             className="font-semibold text-[#F0DFB3]"
           >
-            {disabled ? (disabledReason ?? '网络重连中，请稍候…') : '轮到你行动'}
+            {disabled ? (disabledReason ?? '网络重连中，请稍候…') : `轮到你行动${secondsRemaining != null ? ' · 剩余 ' + secondsRemaining + ' 秒' : ''}`}
           </span>
           {handEvaluationName && (
             <>
@@ -236,7 +238,7 @@ export function ActionDock({
         )}
 
         {available.canRaise && (
-          <div className="flex w-full sm:w-auto sm:flex-1 min-w-0 items-center gap-2 sm:pl-1">
+          <div className="flex w-full sm:w-auto sm:flex-1 min-w-[280px] items-center gap-2 sm:pl-1">
             {max > min && (
               <>
                 <button

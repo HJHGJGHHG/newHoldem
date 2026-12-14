@@ -1086,6 +1086,14 @@ function broadcastRoomState(ctx: RoomContext): void {
   recordShowdownIfNeeded(ctx);
 
   const { state } = ctx;
+  if (state.phase === "showdown" || state.phase === "waiting") {
+    for (const botId of state.pendingBotRemovals ?? []) {
+      removePlayerFromTable(state, botId);
+      ctx.botStats.delete(botId);
+      ctx.opponentProfiler.resetPlayer(botId);
+    }
+    state.pendingBotRemovals = [];
+  }
   if (state.phase === "showdown") {
     const hasFundedHuman = state.players.some(
       (p) => !p.isBot && p.connected && p.chips > 0,
@@ -2719,6 +2727,11 @@ async function startServer() {
             (p) => p.id === msg.botId && p.isBot,
           );
           if (!target) return;
+          if (ctx.state.phase !== "waiting" && ctx.state.phase !== "showdown") {
+            ctx.state.pendingBotRemovals = [...new Set([...(ctx.state.pendingBotRemovals ?? []), target.id])];
+            broadcastRoomState(ctx);
+            return;
+          }
           removePlayerFromTable(ctx.state, target.id);
           ctx.botStats.delete(target.id);
           ctx.opponentProfiler.resetPlayer(target.id);

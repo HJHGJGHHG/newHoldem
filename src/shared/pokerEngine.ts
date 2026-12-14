@@ -1741,6 +1741,7 @@ export function sanitizeTableForPlayer(state: TableState, viewerId: string): Cli
     startingChips: state.startingChips,
     allowRebuy: state.allowRebuy,
     botAutoReveal: Boolean(state.botAutoReveal),
+    pendingBotRemovals: state.pendingBotRemovals ?? [],
     dealerSeatIndex: state.dealerSeatIndex,
     smallBlindSeatIndex: state.smallBlindSeatIndex,
     bigBlindSeatIndex: state.bigBlindSeatIndex,

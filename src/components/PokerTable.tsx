@@ -76,6 +76,7 @@ interface PokerTableProps {
   isReconnecting?: boolean;
   cameraPreset: CameraPreset;
   onToggleCameraPreset: () => void;
+  onAnalyticsOpenChange: (open: boolean) => void;
   onToggleMute: () => void;
   onToggleBgm: () => void;
   onOpenAchievements: () => void;
@@ -139,6 +140,7 @@ export function PokerTable({
   isReconnecting = false,
   cameraPreset,
   onToggleCameraPreset,
+  onAnalyticsOpenChange,
   onToggleMute,
   onToggleBgm,
   onOpenAchievements,
@@ -180,6 +182,10 @@ export function PokerTable({
   const [leavePromptOpen, setLeavePromptOpen] = useState(false);
   const [bookmarkedHands, setBookmarkedHands] = useState<number[]>([]);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
+  useEffect(() => {
+    onAnalyticsOpenChange(analyticsOpen);
+    return () => onAnalyticsOpenChange(false);
+  }, [analyticsOpen, onAnalyticsOpenChange]);
   const [requestedAnalyticsTab, setRequestedAnalyticsTab] = useState<{
     tab: AnalyticsTab;
     nonce: number;
@@ -609,7 +615,7 @@ export function PokerTable({
     selfPlayer!.chips < table.startingChips &&
     isSelfIdleForRebuy;
 
-  const canRemoveBots = isHost && (table.phase === 'waiting' || table.phase === 'showdown');
+  const canRemoveBots = isHost;
   const completedHeroHands = useMemo(
     () =>
       table.analytics.handHistory.filter((h) => h.players.some((p) => p.id === myPlayerId)).length,
@@ -730,7 +736,7 @@ export function PokerTable({
   }, [table.allInRunout, table.phase, table.players.length, table.winners, activeTurnPlayer]);
 
   return (
-    <div className="pointer-events-none relative z-10 flex min-h-dvh flex-col justify-between text-[#F3F1EC]">
+    <div className={`pointer-events-none relative z-10 flex min-h-dvh flex-col justify-between text-[#F3F1EC] ${analyticsOpen && isDesktop ? "md:mr-[410px]" : ""}`}>
       {/* Slim Perimeter Top Bar (clean unboxed luxury nav, zero duplicate chat/emoji buttons) */}
       <header className="pointer-events-auto flex items-center justify-between gap-2 border-b border-white/[0.06] bg-[#0A0C0E]/82 backdrop-blur-md px-3 py-2 sm:gap-4 sm:px-6">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -1012,7 +1018,8 @@ export function PokerTable({
 
           <section
             aria-label="对手座位"
-            className="pointer-events-auto relative z-40 flex flex-wrap items-start justify-center gap-2 sm:gap-3"
+            className={`opponent-seats pointer-events-auto relative z-40 flex flex-wrap items-start justify-center gap-2 sm:gap-3 ${isDesktop && opponents.length > 5 ? "dense-seats" : ""}`}
+            style={isDesktop && opponents.length > 5 ? { gridTemplateColumns: `repeat(${opponents.length}, minmax(104px, 1fr))` } : undefined}
           >
             {opponents.length === 0 ? (
               <div className="rounded border border-white/[0.08] bg-[#0B0D0E]/88 px-4 py-2 text-center text-xs text-[#9BA5A0]">
@@ -1153,7 +1160,7 @@ export function PokerTable({
           )}
 
           {/* Showdown Winner Banner */}
-          {table.phase === 'showdown' && table.winners.length > 0 && (
+          {!isDesktop && table.phase === 'showdown' && table.winners.length > 0 && (
             <div
               data-testid="winner-banner"
               className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded border border-[#D4A853]/45 bg-[#0B0D0E]/94 px-4 py-1.5 text-xs sm:text-sm animate-chip-impact"
@@ -1343,7 +1350,7 @@ export function PokerTable({
         {/* Bottom Zone: Local Player Seat + Action Dock */}
         <section
           aria-label="我的手牌与操作区"
-          className="pointer-events-auto mx-auto flex w-full max-w-3xl flex-col gap-2"
+          className="table-action-zone pointer-events-auto mx-auto w-full max-w-6xl"
         >
           {selfPlayer && (
             <SeatNode
@@ -1374,6 +1381,7 @@ export function PokerTable({
           )}
 
           <ActionDock
+            secondsRemaining={getSecondsLeft(myPlayerId)}
             available={table.myAvailableActions}
             pot={table.pot}
             bigBlind={table.bigBlind}
@@ -1421,6 +1429,7 @@ export function PokerTable({
         open={blindModalOpen}
         table={table}
         isHost={isHost}
+        onRemoveBot={onRemoveBot}
         chatEnabled={chatEnabled}
         onToggleChat={() => {
           const next = !chatEnabled;

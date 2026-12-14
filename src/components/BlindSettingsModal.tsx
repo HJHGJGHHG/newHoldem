@@ -24,6 +24,7 @@ interface BlindSettingsModalProps {
   botChatStatus?: BotChatStatus;
   chatEnabled: boolean;
   onToggleChat: () => void;
+  onRemoveBot: (botId: string) => void;
   bgmEnabled?: boolean;
   muted?: boolean;
   onToggleBgm?: () => void;
@@ -126,6 +127,7 @@ export function BlindSettingsModal({
   botChatStatus = { enabled: false, configured: false, source: 'none' },
   chatEnabled,
   onToggleChat,
+  onRemoveBot,
   bgmEnabled = true,
   muted = false,
   onToggleBgm,
@@ -599,6 +601,27 @@ export function BlindSettingsModal({
         {/* Tab 2: Companion & Audio Settings */}
         {activeTab === 'companion' && (
           <div className="max-h-[76vh] overflow-y-auto p-6 space-y-6">
+            {isHost && (
+              <section className="space-y-3">
+                <div className="text-sm font-medium">陪练管理</div>
+                {table.players.filter(player => player.isBot).map(player => {
+                  const pending = table.pendingBotRemovals?.includes(player.id);
+                  return (
+                    <div key={player.id} className="flex items-center justify-between gap-3 text-sm">
+                      <span>{player.name} · 座位 {player.seatIndex + 1}</span>
+                      <button type="button" disabled={pending}
+                        onClick={() => onRemoveBot(player.id)}
+                        className="rounded border border-white/20 px-3 py-2 disabled:opacity-50">
+                        {pending ? '本手结束后移出' : '移出牌桌'}
+                      </button>
+                    </div>
+                  );
+                })}
+                {!table.players.some(player => player.isBot) && <p className="text-xs text-[#9AA5A0]">当前没有陪练</p>}
+                {table.phase !== 'waiting' && table.phase !== 'showdown' &&
+                  <p className="text-xs text-[#9AA5A0]">本手结算完成后移出陪练</p>}
+              </section>
+            )}
             {/* Bot Gameplay Behavior */}
             {onToggleBotAutoReveal && (
               <section className="space-y-2.5">
