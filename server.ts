@@ -393,7 +393,7 @@ function createCustomRoom(params: {
       typeof params.turnTimeoutSec === "number"
         ? params.turnTimeoutSec
         : undefined,
-      params.allowRebuy !== false,
+      params.allowRebuy === true,
       Boolean(params.botAutoReveal),
     ),
     chatHistory: [],
@@ -1093,7 +1093,7 @@ function broadcastRoomState(ctx: RoomContext): void {
     const canScheduleAutoNext =
       state.autoNextHandEnabled &&
       hasFundedHuman &&
-      state.players.filter((p) => p.chips > 0 || p.isBot).length >= 2;
+      state.players.filter((p) => p.chips > 0 || (p.isBot && state.allowRebuy)).length >= 2;
     if (!canScheduleAutoNext) {
       state.nextHandAt = null;
     } else if (!state.nextHandAt) {
@@ -1105,6 +1105,7 @@ function broadcastRoomState(ctx: RoomContext): void {
     if (session.roomId === ctx.state.roomId && session.playerId) {
       sendJson(session.ws, {
         type: "table_state",
+        serverTime: Date.now(),
         state: sanitizeTableForPlayer(ctx.state, session.playerId),
       });
     }
@@ -1159,7 +1160,7 @@ function scheduleAutoNextHandIfNeeded(ctx: RoomContext): void {
   if (!hasHuman) return;
 
   const potentialNextHandPlayers = state.players.filter(
-    (p) => p.chips > 0 || p.isBot,
+    (p) => p.chips > 0 || (p.isBot && state.allowRebuy),
   ).length;
   if (potentialNextHandPlayers < 2) {
     return;
@@ -1234,6 +1235,8 @@ function scheduleBotTurnIfNeeded(ctx: RoomContext): void {
       ) {
         return;
       }
+      const actionAt = Date.now();
+      if (state.turnDeadline !== null && actionAt >= state.turnDeadline) return;
       runtimeMetrics.botDecisionsCount += 1;
       runtimeMetrics.botDecisionTotalMs += elapsed;
 
@@ -1242,7 +1245,7 @@ function scheduleBotTurnIfNeeded(ctx: RoomContext): void {
         state,
         activePlayer.id,
         action,
-        Date.now(),
+        actionAt,
         { stepAllIn: true },
       );
       if (res.ok) {
@@ -2549,6 +2552,11 @@ async function startServer() {
             ctx.state.phase !== "waiting" &&
             ctx.state.phase !== "showdown" &&
             ctx.state.currentTurnPlayerId === session.playerId;
+          const actionAt = Date.now();
+          if (isTurnActor && ctx.state.turnDeadline !== null && actionAt >= ctx.state.turnDeadline) {
+            sendJson(ws, { type: "error", message: "行动已超时，自动弃牌" });
+            return;
+          }
           if (isTurnActor) {
             ctx.opponentProfiler.observeAction(
               ctx.state,
@@ -2560,7 +2568,7 @@ async function startServer() {
             ctx.state,
             session.playerId,
             msg.action,
-            Date.now(),
+            actionAt,
             {
               stepAllIn: true,
             },
@@ -2640,7 +2648,7 @@ async function startServer() {
               (p) => !p.isBot && p.connected && p.chips > 0,
             );
             const potentialCount = ctx.state.players.filter(
-              (p) => p.chips > 0 || p.isBot,
+              (p) => p.chips > 0 || (p.isBot && ctx.state.allowRebuy),
             ).length;
             ctx.state.nextHandAt =
               ctx.state.autoNextHandEnabled && hasFundedHuman && potentialCount >= 2
@@ -2892,8 +2900,7 @@ async function startServer() {
           (p) => p.id === state.currentTurnPlayerId,
         );
         if (!turnPlayer) continue;
-        const canCheck = state.currentBet <= turnPlayer.currentBet;
-        const timeoutAction = { type: canCheck ? "check" : "fold" } as const;
+        const timeoutAction = { type: "fold" } as const;
         ctx.opponentProfiler.observeAction(state, turnPlayer.id, timeoutAction);
         const res = applyPlayerAction(
           state,
@@ -2925,7 +2932,7 @@ async function startServer() {
         }
       }
     }
-  }, 1000);
+  }, 100);
 
   let shuttingDown = false;
   const gracefulShutdown = (signal: string) => {

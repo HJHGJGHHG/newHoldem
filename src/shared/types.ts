@@ -536,7 +536,7 @@ export type ClientWsMessage =
   | { type: 'ping' };
 
 export type ServerWsMessage =
-  | { type: 'table_state'; state: ClientTableView }
+  | { type: 'table_state'; serverTime: number; state: ClientTableView }
   | { type: 'leaderboard_update'; entries: LeaderboardEntry[] }
   | { type: 'rooms_update'; rooms: RoomSummary[] }
   | { type: 'room_deleted'; roomId: string; reason: string }

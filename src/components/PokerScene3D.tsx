@@ -1980,12 +1980,12 @@ function PokerScene3DInner({
                   else feltMarkerElsRef.current.delete(m.key);
                 }}
                 style={{ opacity: 0, willChange: 'transform' }}
-                className={`absolute top-0 left-0 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono-num text-[10.5px] font-semibold leading-tight shadow-[0_3px_10px_rgba(0,0,0,0.65)] backdrop-blur-sm ${toneClass}`}
+                className={`absolute top-0 left-0 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 whitespace-nowrap text-xs font-semibold leading-tight shadow-[0_3px_10px_rgba(0,0,0,0.65)] backdrop-blur-sm ${toneClass}`}
               >
                 {m.positionTag && (
-                  <span className="text-[9.5px] font-medium opacity-80">{m.positionTag}</span>
+                  <span className="text-xs font-medium">{m.positionTag}</span>
                 )}
-                <span>{m.amountText}</span>
+                <span className="font-mono-num">{m.amountText}</span>
               </div>
             );
           })}

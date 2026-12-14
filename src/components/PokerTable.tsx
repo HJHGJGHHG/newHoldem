@@ -5,7 +5,6 @@ import {
   Copy,
   Eye,
   LogOut,
-  Music,
   Play,
   RefreshCw,
   SlidersHorizontal,
@@ -104,6 +103,9 @@ interface PokerTableProps {
   ) => Promise<{ ok: boolean; error?: string; status?: BotChatStatus }>;
 }
 
+const CHAT_PREFERENCE_KEY = 'velvet-holdem.table-chat-enabled';
+const EMPTY_CHAT: ChatMessage[] = [];
+
 const PHASE_LABELS = PHASE_STAGE_LABELS;
 
 function inferImpactKind(label: string): ImpactBubbleKind {
@@ -127,7 +129,7 @@ export function PokerTable({
   myPlayerId,
   leaderboard,
   selfProfileFallback,
-  chatMessages,
+  chatMessages: roomMessages,
   lastNudge,
   botChatStatus,
   muted,
@@ -157,10 +159,18 @@ export function PokerTable({
   onSendChat,
   onConfigureBotChat,
 }: PokerTableProps) {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => performance.now());
   const [chatNow, setChatNow] = useState(() => Date.now());
   const [copied, setCopied] = useState(false);
   const [inspectedPlayerId, setInspectedPlayerId] = useState<string | null>(null);
+  const [chatEnabled, setChatEnabled] = useState(() => {
+    try {
+      return localStorage.getItem(CHAT_PREFERENCE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const chatMessages = chatEnabled ? roomMessages : EMPTY_CHAT;
   const [chatOpen, setChatOpen] = useState(false);
   const [blindModalOpen, setBlindModalOpen] = useState(false);
   const [fillingBots, setFillingBots] = useState(false);
@@ -230,8 +240,8 @@ export function PokerTable({
   // Tick timer for turn countdown AND next-hand countdown
   useEffect(() => {
     if (!table.turnDeadline && !table.nextHandAt) return;
-    setNow(Date.now());
-    const id = window.setInterval(() => setNow(Date.now()), 250);
+    setNow(performance.now());
+    const id = window.setInterval(() => setNow(performance.now()), 250);
     return () => window.clearInterval(id);
   }, [table.turnDeadline, table.nextHandAt]);
 
@@ -503,7 +513,7 @@ export function PokerTable({
 
   const hasEnoughPlayersToStart =
     (table.phase === 'waiting' || table.phase === 'showdown') &&
-    table.players.filter((p) => p.chips > 0 || p.isBot).length >= 2;
+    table.players.filter((p) => p.chips > 0 || (p.isBot && table.allowRebuy)).length >= 2;
 
   const nextHandStarter = useMemo(
     () => resolveNextHandStarter(table, table.previewNextBlinds.dealerSeatIndex),
@@ -552,7 +562,7 @@ export function PokerTable({
         }
       );
 
-      if (resolved === 'toggle_chat') {
+      if (chatEnabled && resolved === 'toggle_chat') {
         e.preventDefault();
         setChatOpen((prev) => !prev);
       } else if (resolved === 'start_next_hand') {
@@ -569,6 +579,7 @@ export function PokerTable({
     leavePromptOpen,
     inspectedPlayerId,
     chatOpen,
+    chatEnabled,
     canStart,
     isReconnecting,
     table.myAvailableActions,
@@ -693,7 +704,7 @@ export function PokerTable({
 
   const getSecondsLeft = (playerId: string): number | null => {
     if (table.currentTurnPlayerId !== playerId || !table.turnDeadline) return null;
-    return Math.max(0, Math.ceil((table.turnDeadline - now) / 1000));
+    return Math.max(0, Math.min(table.turnTimeoutSec, Math.ceil((table.turnDeadline - now) / 1000)));
   };
 
   const statusText = useMemo(() => {
@@ -882,33 +893,11 @@ export function PokerTable({
 
           <button
             type="button"
-            data-testid="toggle-bgm-btn"
-            onClick={onToggleBgm}
-            aria-pressed={bgmEnabled && !muted}
-            aria-label={bgmEnabled && !muted ? '关闭爵士背景乐' : '开启爵士背景乐'}
-            title={bgmEnabled && !muted ? '关闭爵士背景乐' : '开启爵士背景乐'}
-            className={`touch-manipulation relative flex h-8 w-8 items-center justify-center rounded-full transition-colors cursor-pointer ${
-              bgmEnabled && !muted
-                ? 'text-[#E8CF96] hover:bg-white/[0.06] hover:text-[#F6E2B3]'
-                : 'text-[#6F7A75] hover:bg-white/[0.06] hover:text-[#B5C0BA]'
-            }`}
-          >
-            <Music className="h-3.5 w-3.5" aria-hidden="true" />
-            {(!bgmEnabled || muted) && (
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute h-[1.5px] w-4 rotate-45 rounded-full bg-current opacity-85"
-              />
-            )}
-          </button>
-
-          <button
-            type="button"
             data-testid="toggle-mute-btn"
             onClick={onToggleMute}
             aria-pressed={!muted}
-            aria-label={muted ? '开启声音' : '静音'}
-            title={muted ? '开启声音' : '静音'}
+            aria-label={muted ? '开启牌桌声音' : '关闭牌桌声音'}
+            title={muted ? '开启牌桌声音' : '关闭牌桌声音'}
             className="touch-manipulation flex h-8 w-8 items-center justify-center rounded-full text-[#A7B2AC] hover:bg-white/[0.06] hover:text-white transition-colors cursor-pointer"
           >
             {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
@@ -931,7 +920,7 @@ export function PokerTable({
                 {overview.isActiveHand && overview.currentStreetBets > 0 ? (
                   <div className="flex items-baseline gap-2 sm:gap-2.5">
                     <div className="flex items-baseline gap-1">
-                      <span className="text-[11px] text-[#7E8984]">上街底池</span>
+                      <span className="whitespace-nowrap text-xs font-medium text-[#ACB8B1]">上街底池</span>
                       <span
                         data-testid="previous-street-pot"
                         className="font-mono-num text-xs sm:text-sm font-semibold text-[#C8D3CD]"
@@ -951,9 +940,9 @@ export function PokerTable({
                     </div>
                     <span
                       data-testid="current-street-bets"
-                      className="hidden sm:inline font-mono-num text-[11px] text-[#8CC9AA]"
+                      className="hidden whitespace-nowrap sm:inline text-xs font-medium text-[#8CC9AA]"
                     >
-                      (本街 +{overview.currentStreetBets.toLocaleString()})
+                      本街 <span className="font-mono-num">+{overview.currentStreetBets.toLocaleString()}</span>
                     </span>
                   </div>
                 ) : (
@@ -1083,10 +1072,14 @@ export function PokerTable({
                     {(() => {
                       const mobileStats = getHandOverviewStats(table);
                       return (
-                        <div className="font-mono-num text-sm font-bold text-[#F5E4B8]">
-                          {mobileStats.isActiveHand && mobileStats.currentStreetBets > 0
-                            ? `上街 ${mobileStats.previousStreetPot.toLocaleString()} · 总池 ${mobileStats.pot.toLocaleString()}`
-                            : `底池 ${mobileStats.pot.toLocaleString()}`}
+                        <div className="flex flex-wrap items-baseline gap-x-2 text-xs font-medium text-[#F5E4B8]">
+                          {mobileStats.isActiveHand && mobileStats.currentStreetBets > 0 && (
+                            <>
+                              <span>上街 <b className="font-mono-num">{mobileStats.previousStreetPot.toLocaleString()}</b></span>
+                              <span className="text-[#8CC9AA]">本街 <b className="font-mono-num">+{mobileStats.currentStreetBets.toLocaleString()}</b></span>
+                            </>
+                          )}
+                          <span>总池 <b className="font-mono-num">{mobileStats.pot.toLocaleString()}</b></span>
                         </div>
                       );
                     })()}
@@ -1404,15 +1397,17 @@ export function PokerTable({
         </section>
       </main>
 
-      <TableChatPanel
-        open={chatOpen}
-        messages={chatMessages}
-        myPlayerId={myPlayerId}
-        unreadCount={unreadCount}
-        nowMs={chatNow}
-        onOpenChange={setChatOpen}
-        onSendChat={onSendChat}
-      />
+      {chatEnabled && (
+        <TableChatPanel
+          open={chatOpen}
+          messages={chatMessages}
+          myPlayerId={myPlayerId}
+          unreadCount={unreadCount}
+          nowMs={chatNow}
+          onOpenChange={setChatOpen}
+          onSendChat={onSendChat}
+        />
+      )}
 
       <TableAnalyticsDrawer
         open={analyticsOpen}
@@ -1426,6 +1421,18 @@ export function PokerTable({
         open={blindModalOpen}
         table={table}
         isHost={isHost}
+        chatEnabled={chatEnabled}
+        onToggleChat={() => {
+          const next = !chatEnabled;
+          setChatEnabled(next);
+          setChatOpen(false);
+          setLastSeenCount(roomMessages.length);
+          try {
+            localStorage.setItem(CHAT_PREFERENCE_KEY, String(next));
+          } catch {
+            // The preference still applies for this table when storage is unavailable.
+          }
+        }}
         botChatStatus={botChatStatus}
         bgmEnabled={bgmEnabled}
         muted={muted}

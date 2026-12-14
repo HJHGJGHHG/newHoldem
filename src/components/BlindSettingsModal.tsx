@@ -22,6 +22,8 @@ interface BlindSettingsModalProps {
   table: ClientTableView;
   isHost: boolean;
   botChatStatus?: BotChatStatus;
+  chatEnabled: boolean;
+  onToggleChat: () => void;
   bgmEnabled?: boolean;
   muted?: boolean;
   onToggleBgm?: () => void;
@@ -122,6 +124,8 @@ export function BlindSettingsModal({
   table,
   isHost,
   botChatStatus = { enabled: false, configured: false, source: 'none' },
+  chatEnabled,
+  onToggleChat,
   bgmEnabled = true,
   muted = false,
   onToggleBgm,
@@ -308,6 +312,12 @@ export function BlindSettingsModal({
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
+
+        <label className="mx-6 mb-4 flex cursor-pointer items-center justify-between gap-3 text-sm text-[#D6DDD9]">
+          显示牌桌闲聊
+          <input type="checkbox" role="switch" checked={chatEnabled} onChange={onToggleChat}
+            className="h-4 w-4 accent-[#D4A853]" />
+        </label>
 
         {/* Minimal Underline Tabs */}
         <div className="flex items-center gap-6 border-b border-white/[0.08] px-6 text-xs">

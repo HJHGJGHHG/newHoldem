@@ -393,7 +393,14 @@ export default function App() {
         } else if (msg.type === "leaderboard_update") {
           setLeaderboard(msg.entries);
         } else if (msg.type === "table_state") {
-          setTable(msg.state);
+          // Convert server deadlines to this browser's monotonic clock on receipt.
+          const offset = performance.now() - (msg.serverTime ?? Date.now());
+          const { turnDeadline, nextHandAt } = msg.state;
+          setTable({
+            ...msg.state,
+            turnDeadline: turnDeadline === null ? null : turnDeadline + offset,
+            nextHandAt: nextHandAt === null ? null : nextHandAt + offset,
+          });
           setScreen("playing");
           setErrorMsg(null);
         } else if (msg.type === "chat_history") {

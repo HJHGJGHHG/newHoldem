@@ -112,7 +112,7 @@ export function TitleScreen({
   const [customBb, setCustomBb] = useState(20);
   const [startingChips, setStartingChips] = useState<number>(2000);
   const [turnTimeoutSec, setTurnTimeoutSec] = useState<number>(30);
-  const [allowRebuy, setAllowRebuy] = useState<boolean>(true);
+  const [allowRebuy, setAllowRebuy] = useState<boolean>(false);
   const [botAutoReveal, setBotAutoReveal] = useState<boolean>(false);
   const [creating, setCreating] = useState(false);
 
@@ -543,9 +543,9 @@ export function TitleScreen({
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-[11px] font-medium text-[#A1ABA6]">回合倒计时</span>
+                  <span className="text-[11px] font-medium text-[#A1ABA6]">每次行动限时</span>
                   <span className="font-mono-num text-[11px] text-[#8CC9AA]">
-                    {turnTimeoutSec === 0 ? '已取消倒计时' : `每回合 ${turnTimeoutSec} 秒`}
+                    {turnTimeoutSec === 0 ? '已取消倒计时' : `${turnTimeoutSec} 秒，到时弃牌`}
                   </span>
                 </div>
                 <div className="grid grid-cols-5 gap-1.5">

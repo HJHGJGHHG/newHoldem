@@ -2,7 +2,7 @@ import { getBotPersonality, type BotPersonality } from './botAi';
 import { sanitizeChatText } from '../src/shared/chatUtils';
 import type { ChatMessage, TablePlayer, TableState } from '../src/shared/types';
 
-export const DEEPSEEK_CHAT_ENDPOINT = 'https://api.deepseek.com/chat/completions';
+export const DEEPSEEK_CHAT_ENDPOINT = (process.env.DEEPSEEK_BASE_URL?.trim() || 'https://api.deepseek.com').replace(/\/+$/, '') + '/chat/completions';
 export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-chat';
 
 export type BotChatTrigger =

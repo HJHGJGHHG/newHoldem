@@ -80,7 +80,7 @@ export function createTableState(
   bigBlind: number = DEFAULT_BIG_BLIND,
   startingChips: number = STARTING_CHIPS,
   turnTimeoutSec: number = DEFAULT_TURN_TIMEOUT_SEC,
-  allowRebuy: boolean = true,
+  allowRebuy: boolean = false,
   botAutoReveal: boolean = false
 ): TableState {
   const safeStarting = Math.max(bigBlind * 5, Math.floor(startingChips || STARTING_CHIPS));
@@ -93,7 +93,7 @@ export function createTableState(
     smallBlind,
     bigBlind,
     startingChips: safeStarting,
-    allowRebuy: allowRebuy !== false,
+    allowRebuy,
     botAutoReveal: Boolean(botAutoReveal),
     dealerSeatIndex: -1,
     smallBlindSeatIndex: null,

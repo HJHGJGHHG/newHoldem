@@ -118,7 +118,7 @@ test('all-in side pot and uncalled excess refund preserve chip conservation', ()
 });
 
 test('rebuy restores busted player chips to starting stack', () => {
-  const table = createTableState('ROOM4', 10, 20);
+  const table = createTableState('ROOM4', 10, 20, 2000, 30, true);
   addPlayerToTable(table, { id: 'p1', name: 'Broke', chips: 0 });
   assert.equal(rebuyPlayerChips(table, 'p1'), true);
   assert.equal(table.players[0].chips, 2000);
@@ -151,7 +151,7 @@ test('supports more than 6 players (e.g. 10 players) at one table with chip cons
 });
 
 test('custom startingChips configures initial player stacks and rebuy amount', () => {
-  const table = createTableState('ROOM_DEEP', 25, 50, 5000);
+  const table = createTableState('ROOM_DEEP', 25, 50, 5000, 30, true);
   addPlayerToTable(table, { id: 'p1', name: 'DeepA' });
   addPlayerToTable(table, { id: 'p2', name: 'DeepB' });
   assert.equal(table.startingChips, 5000);
@@ -567,7 +567,7 @@ test('fold-win refunds uncalled excess shove, clears allIn flag, and logs refund
 });
 
 test('rebuyPlayerChips allows top-up below startingChips and mid-hand rebuy when busted/sat-out', () => {
-  const table = createTableState('ROOM_TOPUP', 10, 20, 2000);
+  const table = createTableState('ROOM_TOPUP', 10, 20, 2000, 30, true);
   addPlayerToTable(table, { id: 'p1', name: 'P1', chips: 1200 });
   addPlayerToTable(table, { id: 'p2', name: 'P2', chips: 2000 });
   addPlayerToTable(table, { id: 'p3', name: 'Busted', chips: 0 });
@@ -587,7 +587,7 @@ test('rebuyPlayerChips allows top-up below startingChips and mid-hand rebuy when
 
 test('allowRebuy=false blocks mid-stack top-up and busted rebuy and exposes flag in client view', () => {
   const defaultTable = createTableState('ROOM_REBUY_DEFAULT', 10, 20, 2000);
-  assert.equal(defaultTable.allowRebuy, true);
+  assert.equal(defaultTable.allowRebuy, false);
 
   const freezeoutTable = createTableState('ROOM_NO_REBUY', 10, 20, 2000, 30, false);
   assert.equal(freezeoutTable.allowRebuy, false);
