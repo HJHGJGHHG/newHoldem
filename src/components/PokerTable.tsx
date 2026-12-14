@@ -912,7 +912,7 @@ export function PokerTable({
       </header>
 
       {/* Main Spatial Overlay */}
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-between px-3 py-2 sm:px-6 sm:py-3">
+      <main className="table-layout mx-auto flex w-full max-w-6xl flex-1 flex-col justify-between px-3 py-2 sm:px-6 sm:py-3">
         {/* Top Perimeter: Whisper-Quiet Table Strip + Opponents (spaced clearly so bubbles never overlap pot bar) */}
         <div className="flex flex-col items-center gap-4 sm:gap-5">
           {(() => {

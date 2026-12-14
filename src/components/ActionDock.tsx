@@ -162,9 +162,9 @@ export function ActionDock({
           />
           <span
             data-testid={disabled ? 'action-dock-reconnecting' : 'action-dock-turn-label'}
-            className="font-semibold text-[#F0DFB3]"
+            className="whitespace-nowrap font-semibold text-[#F0DFB3]"
           >
-            {disabled ? (disabledReason ?? '网络重连中，请稍候…') : `轮到你行动${secondsRemaining != null ? ' · 剩余 ' + secondsRemaining + ' 秒' : ''}`}
+            {disabled ? (disabledReason ?? '网络重连中，请稍候…') : `${secondsRemaining != null ? '剩余 ' + secondsRemaining + ' 秒' : ''}`}
           </span>
           {handEvaluationName && (
             <>
