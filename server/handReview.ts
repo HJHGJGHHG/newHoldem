@@ -1,3 +1,4 @@
+import { actionKind } from '../src/shared/actionLabels';
 import { evaluateBestHand } from '../src/shared/handEvaluator';
 import {
   SESSION_PATTERN_META,
@@ -136,7 +137,7 @@ function inferActionTypeFromReplay(actionType: string | undefined, actionLabel: 
   if (label.includes('加注')) return 'raise';
   if (label.includes('下注')) return 'bet';
   if (label.includes('跟注')) return 'call';
-  return 'call';
+  return actionKind(label);
 }
 
 interface PostflopDrawProfile {

@@ -1,3 +1,5 @@
+import { formatHandEvaluation } from '../shared/handEvaluator';
+import { actionKind, englishActionLabel } from '../shared/actionLabels';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { BellRing, X } from 'lucide-react';
 import { computeChatBubbleOffset, isEmojiOnlyMessage } from '../shared/chatUtils';
@@ -114,30 +116,30 @@ export function SeatNode({
   const dimmed = player.folded || !player.inHand;
   const showNonBlindPosition = Boolean(positionLabel && !isDealer && !isSmallBlind && !isBigBlind);
   const persistentActionText = (() => {
-    if (!player.inHand || isFolded || isWinner) return null;
-    if (player.allIn) {
-      return player.currentBet > 0 ? `全下 ${player.currentBet.toLocaleString()}` : '全下';
+    if (!player.inHand || isWinner) return null;
+    if (player.allIn && !player.lastActionLabel) {
+      return player.currentBet > 0 ? `ALL-IN ${player.currentBet.toLocaleString()}` : 'ALL-IN';
     }
     if (player.lastActionLabel) {
-      return player.lastActionLabel;
+      return englishActionLabel(player.lastActionLabel);
     }
     if (player.currentBet > 0) {
-      return `下注 ${player.currentBet.toLocaleString()}`;
+      return `BET ${player.currentBet.toLocaleString()}`;
     }
     return null;
   })();
   const persistentActionTone = (() => {
     if (!persistentActionText) return '';
-    if (player.allIn || persistentActionText.includes('全下')) {
+    if (player.allIn || persistentActionText.includes('ALL-IN')) {
       return 'border-[#D4A853]/70 bg-[#21180B]/94 text-[#F6DF9F]';
     }
-    if (persistentActionText.includes('加注') || persistentActionText.includes('下注')) {
+    if (['raise', 'bet'].includes(player.lastActionType ?? actionKind(persistentActionText))) {
       return 'border-[#C98574]/60 bg-[#201311]/94 text-[#F2CFC5]';
     }
-    if (persistentActionText.includes('跟注')) {
+    if ((player.lastActionType ?? actionKind(persistentActionText)) === 'call') {
       return 'border-[#579D7E]/55 bg-[#0F1E18]/94 text-[#A7DFC4]';
     }
-    if (persistentActionText.includes('小盲') || persistentActionText.includes('大盲')) {
+    if ((player.lastActionType ?? actionKind(persistentActionText)) === 'blind') {
       return 'border-white/[0.12] bg-[#0B0E10]/90 text-[#A8B4AE]';
     }
     return 'border-[#64829E]/50 bg-[#0F171E]/94 text-[#B8D0E4]';
@@ -168,6 +170,7 @@ export function SeatNode({
         } ${isNewlyJoined ? 'animate-seat-enter' : ''}`}
       >
         {/* Crisp 2D Hero Hole Cards (refined proportion complementing the 3D table) */}
+        <div className="flex max-w-[160px] flex-col items-start gap-1">
         <div
           data-seat-cards={player.id}
           className="flex items-center gap-1.5"
@@ -188,6 +191,13 @@ export function SeatNode({
             <div className="flex h-[68px] sm:h-[90px] items-center rounded border border-dashed border-white/[0.1] bg-[#0B0E10]/74 px-4 text-xs text-[#7D8782]">
               等待发牌
             </div>
+          )}
+        </div>
+
+          {player.handEvaluation && (
+            <span className="text-[10px] font-semibold leading-tight text-[#E8CF96]">
+              {formatHandEvaluation(player.handEvaluation)}
+            </span>
           )}
         </div>
 
@@ -407,10 +417,10 @@ export function SeatNode({
                     <span className="md:hidden">
                       <ChipStackVisual2D amount={player.currentBet} maxLayers={4} />
                     </span>
-                    <span>下注 {player.currentBet}</span>
+                    <span>{player.lastActionLabel ? englishActionLabel(player.lastActionLabel) : 'BET ' + player.currentBet}</span>
                   </span>
                 ) : player.lastActionLabel ? (
-                  <span className="text-[11px] text-[#9AA5A0]">{player.lastActionLabel}</span>
+                  <span className="text-[11px] text-[#9AA5A0]">{englishActionLabel(player.lastActionLabel)}</span>
                 ) : null}
               </div>
             </div>
@@ -636,7 +646,7 @@ export function SeatNode({
                 </span>
               ) : player.lastActionLabel ? (
                 <span className="text-[11px] text-[#9AA5A0] whitespace-nowrap">
-                  {player.lastActionLabel}
+                  {englishActionLabel(player.lastActionLabel)}
                 </span>
               ) : !player.connected && !player.isBot ? (
                 <span className="text-[11px] text-[#E07A7A]">离线</span>
@@ -691,12 +701,10 @@ export function SeatNode({
       {persistentActionText && (
         <div
           data-testid={`seat-street-action-${player.id}`}
-          className={`pointer-events-none inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono-num text-[10.5px] font-semibold shadow-[0_3px_10px_rgba(0,0,0,0.5)] backdrop-blur-sm ${persistentActionTone}`}
+          className={`pointer-events-none inline-flex max-w-full flex-wrap justify-center text-center items-center gap-1.5 rounded-lg border px-2.5 py-0.5 font-mono-num text-[10.5px] font-semibold shadow-[0_3px_10px_rgba(0,0,0,0.5)] backdrop-blur-sm ${persistentActionTone}`}
         >
           <span>{persistentActionText}</span>
-          {player.currentBet > 0 && !persistentActionText.includes(String(player.currentBet)) && (
-            <span className="text-[#E8CF96]">· {player.currentBet.toLocaleString()}</span>
-          )}
+
         </div>
       )}
 
@@ -720,16 +728,16 @@ export function SeatNode({
           </div>
           {player.folded ? (
             <span className="rounded bg-[#0A0D0F]/85 px-1.5 py-0.5 text-[10px] font-medium tracking-wide text-[#8C9691]">
-              弃牌亮牌
+              FOLDED · SHOW
             </span>
           ) : player.handEvaluation?.categoryName ? (
             <span
               data-testid={`opponent-hand-cat-${player.id}`}
-              className={`rounded bg-[#0A0D0F]/90 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide ${
+              className={`max-w-full text-center whitespace-normal rounded bg-[#0A0D0F]/90 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide ${
                 isWinner ? 'text-[#F3DFAC]' : 'text-[#A5B0AA]'
               }`}
             >
-              {player.handEvaluation.categoryName}
+              {formatHandEvaluation(player.handEvaluation)}
             </span>
           ) : null}
         </div>

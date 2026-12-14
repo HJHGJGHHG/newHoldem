@@ -1,3 +1,4 @@
+import { getBetPresets } from '../shared/betPresets';
 import { useEffect, useMemo, useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import type { AvailableActions, PlayerAction } from '../shared/types';
@@ -86,38 +87,7 @@ export function ActionDock({
 
   // Standard Texas Hold'em pot-fraction sizing presets, deduplicated cleanly
   const raisePresets = useMemo(() => {
-    if (!available?.canRaise || max <= min) return [];
-    const callToMatch = available.callAmount;
-    const potAfterCall = pot + callToMatch;
-    const baseAfterCall = myCurrentBet + callToMatch;
-
-    const calcFractionTarget = (fraction: number) => {
-      const raw = available.isOpeningBet
-        ? Math.round(pot * fraction)
-        : baseAfterCall + Math.round(potAfterCall * fraction);
-      return Math.max(min, Math.min(max, raw));
-    };
-
-    const candidates: Array<{ id: string; label: string; amount: number; accent?: boolean }> = [
-      { id: 'min', label: '最小', amount: min },
-      { id: 'half', label: '1/2池', amount: calcFractionTarget(0.5) },
-      { id: 'twothirds', label: '2/3池', amount: calcFractionTarget(2 / 3) },
-      { id: 'pot', label: '满池', amount: calcFractionTarget(1) },
-      { id: 'allin', label: '全下', amount: max, accent: true },
-    ];
-
-    const seen = new Set<number>();
-    const deduped: typeof candidates = [];
-    for (const item of candidates) {
-      if (item.id !== 'allin' && seen.has(item.amount)) continue;
-      if (item.id === 'allin' && seen.has(item.amount)) {
-        const idx = deduped.findIndex((d) => d.amount === item.amount);
-        if (idx >= 0) deduped.splice(idx, 1);
-      }
-      seen.add(item.amount);
-      deduped.push(item);
-    }
-    return deduped;
+    return getBetPresets(available, pot, myCurrentBet);
   }, [available, min, max, pot, myCurrentBet]);
 
   if (!available) {
@@ -135,13 +105,13 @@ export function ActionDock({
           )}
         </div>
         <div className="text-[11px] text-[#6E7772] hidden sm:block">
-          F 弃牌 · C/空格 让牌/跟注 · R 下注/加注 · N/Enter 下一局
+          F FOLD · C/空格 CHECK/CALL · R BET/RAISE · N/Enter 下一局
         </div>
       </div>
     );
   }
 
-  const raiseVerb = available.isOpeningBet ? '下注' : '加注至';
+  const raiseVerb = available.isOpeningBet ? 'BET' : 'RAISE TO';
   const stepUnit = Math.max(1, Math.min(bigBlind, Math.max(5, Math.floor(bigBlind / 2))));
 
   return (
@@ -166,12 +136,7 @@ export function ActionDock({
           >
             {disabled ? (disabledReason ?? '网络重连中，请稍候…') : `${secondsRemaining != null ? '剩余 ' + secondsRemaining + ' 秒' : ''}`}
           </span>
-          {handEvaluationName && (
-            <>
-              <span aria-hidden="true" className="text-white/20">·</span>
-              <span className="font-medium text-[#C8D0CC]">{handEvaluationName}</span>
-            </>
-          )}
+
         </div>
 
         {/* Standard Texas Hold'em pot-fraction sizing presets with exact amounts */}
@@ -213,7 +178,7 @@ export function ActionDock({
           onClick={() => onAction({ type: 'fold' })}
           className="touch-manipulation h-11 sm:h-10 flex-1 sm:flex-none rounded border border-[#DC2626]/40 bg-[#231214] px-4 sm:px-5 text-sm font-semibold text-[#FCA5A5] hover:bg-[#34181B] hover:text-white focus-visible:outline-2 focus-visible:outline-[#D4A853] transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed"
         >
-          弃牌 <span className="hidden sm:inline ml-1 text-xs opacity-60">[F]</span>
+          FOLD <span className="hidden sm:inline ml-1 text-xs opacity-60">[F]</span>
         </button>
 
         {available.canCheck ? (
@@ -223,7 +188,7 @@ export function ActionDock({
             onClick={() => onAction({ type: 'check' })}
             className="touch-manipulation h-11 sm:h-10 flex-1 sm:flex-none rounded border border-[#10B981]/40 bg-[#10241C] px-4 sm:px-6 text-sm font-semibold text-[#6EE7B7] hover:bg-[#153226] hover:text-white focus-visible:outline-2 focus-visible:outline-[#D4A853] transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed"
           >
-            让牌 <span className="hidden sm:inline ml-1 text-xs opacity-60">[C]</span>
+            CHECK <span className="hidden sm:inline ml-1 text-xs opacity-60">[C]</span>
           </button>
         ) : (
           <button
@@ -232,7 +197,7 @@ export function ActionDock({
             onClick={() => onAction({ type: 'call' })}
             className="touch-manipulation h-11 sm:h-10 flex-1 sm:flex-none rounded border border-[#10B981]/40 bg-[#10241C] px-4 sm:px-6 text-sm font-semibold text-[#6EE7B7] hover:bg-[#153226] hover:text-white focus-visible:outline-2 focus-visible:outline-[#D4A853] transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed"
           >
-            跟注 <span className="font-mono-num">{available.callAmount}</span>
+            CALL <span className="font-mono-num">{available.callAmount}</span>
             <span className="hidden sm:inline ml-1.5 text-xs opacity-60">[C]</span>
           </button>
         )}
@@ -279,7 +244,7 @@ export function ActionDock({
               onClick={() => onAction({ type: 'raise', amount: clampedRaise })}
               className="touch-manipulation h-11 sm:h-10 rounded bg-[#D4A853] px-4 sm:px-5 text-sm font-bold text-[#0F1210] hover:bg-[#E1B968] focus-visible:outline-2 focus-visible:outline-white transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed"
             >
-              {clampedRaise >= max ? '全下' : raiseVerb}{' '}
+              {clampedRaise >= max ? 'ALL-IN TO' : raiseVerb}{' '}
               <span className="font-mono-num">{clampedRaise}</span>
               <span className="hidden sm:inline ml-1.5 text-xs opacity-70">[R]</span>
             </button>

@@ -1,3 +1,4 @@
+import { englishActionLabel } from '../shared/actionLabels';
 import { useEffect, useMemo, useState } from 'react';
 import * as d3 from 'd3';
 import {
@@ -1095,7 +1096,7 @@ export function TableAnalyticsDrawer({
                                     <span className="font-medium text-[#E5E2D9] mr-1">
                                       {act.playerName}
                                     </span>
-                                    <span className="text-[#9AA5A0]">{act.actionLabel}</span>
+                                    <span className="text-[#9AA5A0]">{englishActionLabel(act.actionLabel)}</span>
                                   </div>
                                   <span className="font-mono-num text-[10px] text-[#7D8782] shrink-0">
                                     池 {act.potAfter}

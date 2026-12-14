@@ -1,3 +1,4 @@
+import type { ActionDetails } from './actionLabels';
 import type {
   AchievementDatesMap,
   AchievementId,
@@ -81,6 +82,7 @@ export interface TablePlayer {
   totalContributed: number;
   actedThisRound: boolean;
   lastActionLabel?: string;
+  lastActionType?: string;
   achievements?: AchievementId[];
   achievementDates?: AchievementDatesMap;
   equippedAchievement?: EquippedAchievementPref;
@@ -103,7 +105,7 @@ export interface SidePotInfo {
   isMain: boolean;
 }
 
-export interface PotTimelinePoint {
+export interface PotTimelinePoint extends ActionDetails {
   step: number;
   street: StreetPhase;
   actorId: string;
@@ -115,7 +117,7 @@ export interface PotTimelinePoint {
   timestamp: number;
 }
 
-export interface HandReplayAction {
+export interface HandReplayAction extends ActionDetails {
   street: StreetPhase;
   playerId: string;
   playerName: string;
@@ -381,6 +383,7 @@ export interface ClientPlayerView {
   currentBet: number;
   totalContributed: number;
   lastActionLabel?: string;
+  lastActionType?: string;
   handEvaluation?: HandEvaluation | null;
   achievements?: AchievementId[];
   achievementDates?: AchievementDatesMap;

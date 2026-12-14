@@ -1,3 +1,5 @@
+import { formatHandEvaluation } from '../shared/handEvaluator';
+import { actionKind, englishActionLabel } from '../shared/actionLabels';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
@@ -109,12 +111,11 @@ const EMPTY_CHAT: ChatMessage[] = [];
 
 const PHASE_LABELS = PHASE_STAGE_LABELS;
 
-function inferImpactKind(label: string): ImpactBubbleKind {
-  if (label.includes('全下')) return 'allin';
-  if (label.includes('加注') || label.includes('下注')) return 'raise';
-  if (label.includes('跟注')) return 'call';
-  if (label.includes('弃牌')) return 'fold';
-  if (label.includes('亮牌')) return 'reveal';
+function inferImpactKind(label: string, type?: string): ImpactBubbleKind {
+  const kind = type ?? actionKind(label);
+  if (kind === 'bet' || kind === 'raise') return 'raise';
+  if (['fold', 'call', 'check', 'reveal'].includes(kind)) return kind as ImpactBubbleKind;
+  if (englishActionLabel(label).includes('ALL-IN')) return 'allin';
   return 'check';
 }
 
@@ -266,7 +267,7 @@ export function PokerTable({
         joinedBatch.push(p.id);
       }
       const label = p.lastActionLabel;
-      const isBlind = label?.startsWith('小盲') || label?.startsWith('大盲');
+      const isBlind = p.lastActionType === 'blind' || (label && actionKind(label) === 'blind');
       const newlyAllIn = Boolean(prev && !prev.allIn && p.allIn && table.phase !== 'waiting');
       const labelChanged = Boolean(
         prev &&
@@ -275,7 +276,7 @@ export function PokerTable({
           (prev.label !== label || prev.handNumber !== table.handNumber)
       );
 
-      if (newlyAllIn || (labelChanged && label && label.includes('全下'))) {
+      if (newlyAllIn || (labelChanged && label && englishActionLabel(label).includes('ALL-IN'))) {
         const wager = p.currentBet > 0 ? p.currentBet : undefined;
         fxBatch.push({
           id: p.id,
@@ -288,7 +289,7 @@ export function PokerTable({
           },
         });
       } else if (labelChanged && label) {
-        const kind = inferImpactKind(label);
+        const kind = inferImpactKind(label, p.lastActionType);
         fxBatch.push({
           id: p.id,
           fx: {
@@ -1386,7 +1387,7 @@ export function PokerTable({
             pot={table.pot}
             bigBlind={table.bigBlind}
             myCurrentBet={selfPlayer?.currentBet ?? 0}
-            handEvaluationName={table.myHandEvaluation?.categoryName ?? null}
+            handEvaluationName={table.myHandEvaluation ? formatHandEvaluation(table.myHandEvaluation) : null}
             statusMessage={isReconnecting ? '网络重连中，恢复后可继续操作…' : statusText}
             disabled={isReconnecting}
             disabledReason={isReconnecting ? '网络重连中，请稍候…' : undefined}

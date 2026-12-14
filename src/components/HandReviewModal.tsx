@@ -1,3 +1,4 @@
+import { englishActionLabel } from '../shared/actionLabels';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Bookmark, Loader2, LogOut, X } from 'lucide-react';
 import {
@@ -775,7 +776,7 @@ export function HandReviewModal({
                                         {ev.isHero ? '（你）' : ''}
                                       </span>
                                       <span className="font-medium text-[#F3F1EC]">
-                                        {ev.actionLabel}
+                                        {englishActionLabel(ev.actionLabel)}
                                       </span>
                                     </div>
                                     <span className="font-mono-num text-[11px] text-[#7D8782] shrink-0">

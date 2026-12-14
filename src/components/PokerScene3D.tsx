@@ -1,3 +1,4 @@
+import { actionKind } from '../shared/actionLabels';
 import { Component, type ReactNode, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -1256,7 +1257,7 @@ function PokerScene3DInner({
           const lbl = p.lastActionLabel ?? '';
           const tone: FeltOverlayMarker['tone'] = p.allIn
             ? 'allin'
-            : lbl.includes('加注') || lbl.includes('下注')
+            : ['raise', 'bet'].includes(p.lastActionType ?? actionKind(lbl))
               ? 'raise'
               : 'bet';
           nextMarkers.push({

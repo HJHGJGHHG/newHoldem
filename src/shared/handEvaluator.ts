@@ -1,16 +1,16 @@
 import type { Card, HandCategory, HandEvaluation, Rank } from './types';
 
 export const HAND_CATEGORY_NAMES: Record<HandCategory, string> = {
-  0: '高牌',
-  1: '一对',
-  2: '两对',
-  3: '三条',
-  4: '顺子',
-  5: '同花',
-  6: '葫芦',
-  7: '四条',
-  8: '同花顺',
-  9: '皇家同花顺',
+  0: 'HIGH CARD',
+  1: 'PAIR',
+  2: 'TWO PAIR',
+  3: 'THREE OF A KIND',
+  4: 'STRAIGHT',
+  5: 'FLUSH',
+  6: 'FULL HOUSE',
+  7: 'FOUR OF A KIND',
+  8: 'STRAIGHT FLUSH',
+  9: 'ROYAL FLUSH',
 };
 
 const RANK_LABELS: Record<Rank, string> = {
@@ -183,21 +183,21 @@ function evaluateFiveCards(cards: Card[]): HandEvaluation {
 /**
  * Evaluates the best 5-card Texas Hold'em hand from 5 to 7 cards.
  */
-export function evaluateBestHand(cards: Card[]): HandEvaluation {
+function evaluateBestHandRaw(cards: Card[]): HandEvaluation {
   if (cards.length < 5) {
     // Pre-flop or incomplete hand helper: evaluate pair/high-card among available cards
     const sorted = [...cards].sort((a, b) => b.rank - a.rank);
     if (sorted.length === 2 && sorted[0].rank === sorted[1].rank) {
       return {
         category: 1,
-        categoryName: `一对 ${formatRank(sorted[0].rank)}`,
+        categoryName: `PAIR ${formatRank(sorted[0].rank)}`,
         score: encodeScore(1, [sorted[0].rank]),
         bestCards: sorted,
       };
     }
     return {
       category: 0,
-      categoryName: sorted.length > 0 ? `高牌 ${formatRank(sorted[0].rank)}` : '高牌',
+      categoryName: sorted.length > 0 ? `HIGH CARD ${formatRank(sorted[0].rank)}` : 'HIGH CARD',
       score: encodeScore(0, sorted.map((c) => c.rank)),
       bestCards: sorted,
     };
@@ -231,4 +231,37 @@ export function evaluateBestHand(cards: Card[]): HandEvaluation {
   }
 
   return best!;
+}
+
+
+function rankName(rank: number, plural = false): string {
+  const name = ({ 11: 'JACK', 12: 'QUEEN', 13: 'KING', 14: 'ACE' } as Record<number, string>)[rank] ?? String(rank);
+  return name + (plural ? 'S' : '');
+}
+
+export function formatHandEvaluation(hand: HandEvaluation): string {
+  const counts = new Map<number, number>();
+  for (const card of hand.bestCards) counts.set(card.rank, (counts.get(card.rank) ?? 0) + 1);
+  const groups = [...counts].sort((a, b) => b[1] - a[1] || b[0] - a[0]);
+  if (!groups.length) return HAND_CATEGORY_NAMES[hand.category];
+  const high = Math.max(...counts.keys());
+  const straightHigh = counts.has(14) && [2, 3, 4, 5].every(rank => counts.has(rank)) ? 5 : high;
+  const main = rankName(groups[0][0], true);
+  switch (hand.category) {
+    case 0: return rankName(high) + ' HIGH';
+    case 1: return 'PAIR OF ' + main;
+    case 2: return 'TWO PAIR, ' + main + ' AND ' + rankName(groups[1][0], true);
+    case 3: return 'THREE OF A KIND, ' + main;
+    case 4: return rankName(straightHigh) + ' HIGH STRAIGHT';
+    case 5: return rankName(high) + ' HIGH FLUSH';
+    case 6: return 'FULL HOUSE, ' + main + ' FULL OF ' + rankName(groups[1][0], true);
+    case 7: return 'FOUR OF A KIND, ' + main;
+    case 8: return rankName(straightHigh) + ' HIGH STRAIGHT FLUSH';
+    case 9: return 'ROYAL FLUSH';
+  }
+}
+
+export function evaluateBestHand(cards: Card[]): HandEvaluation {
+  const result = evaluateBestHandRaw(cards);
+  return { ...result, categoryName: formatHandEvaluation(result) };
 }

@@ -1,3 +1,4 @@
+import { describeAction, englishActionLabel } from './actionLabels';
 import type {
   AchievementDatesMap,
   AchievementId,
@@ -649,14 +650,24 @@ function recordActionAndPot(
     actionLabel: string;
     amountAdded: number;
     timestamp: number;
+    isFullRaise?: boolean;
   }
 ): void {
+  const player = state.players.find(p => p.id === params.playerId);
+  const details = player && ['fold', 'check', 'call', 'bet', 'raise'].includes(params.actionType)
+    ? describeAction(state.currentHandActions, { ...params, street: state.phase, totalBet: player.currentBet, isAllIn: player.allIn })
+    : { actionLabel: englishActionLabel(params.actionLabel) };
+  if (player && params.actionType !== 'refund') {
+    player.lastActionLabel = details.actionLabel;
+    player.lastActionType = params.actionType;
+    if (params.actionType !== 'blind') pushLog(state, player.name + ' ' + details.actionLabel);
+  }
   const actionItem: HandReplayAction = {
     street: state.phase,
     playerId: params.playerId,
     playerName: params.playerName,
     actionType: params.actionType,
-    actionLabel: params.actionLabel,
+    ...details,
     amountAdded: params.amountAdded,
     potAfter: state.pot,
     timestamp: params.timestamp,
@@ -670,7 +681,7 @@ function recordActionAndPot(
       actorId: params.playerId,
       actorName: params.playerName,
       actionType: params.actionType,
-      actionLabel: params.actionLabel,
+      ...details,
       amountAdded: params.amountAdded,
       potAfter: state.pot,
       timestamp: params.timestamp,
@@ -732,6 +743,7 @@ export function startNewHand(
     p.totalContributed = 0;
     p.actedThisRound = false;
     p.lastActionLabel = undefined;
+    p.lastActionType = undefined;
   }
 
   // Resolve Dealer / SB / BB seats (respecting any one-shot manual blind target, then resuming clockwise rotation)
@@ -896,7 +908,6 @@ export function applyPlayerAction(
     player.folded = true;
     player.actedThisRound = true;
     player.lastActionLabel = '弃牌';
-    pushLog(state, `${player.name} 弃牌`);
     recordActionAndPot(state, {
       playerId: player.id,
       playerName: player.name,
@@ -911,7 +922,6 @@ export function applyPlayerAction(
     }
     player.actedThisRound = true;
     player.lastActionLabel = '让牌';
-    pushLog(state, `${player.name} 让牌`);
     recordActionAndPot(state, {
       playerId: player.id,
       playerName: player.name,
@@ -924,7 +934,6 @@ export function applyPlayerAction(
     if (!available.canCall) {
       player.actedThisRound = true;
       player.lastActionLabel = '让牌';
-      pushLog(state, `${player.name} 让牌`);
       recordActionAndPot(state, {
         playerId: player.id,
         playerName: player.name,
@@ -946,15 +955,13 @@ export function applyPlayerAction(
       if (player.chips === 0) {
         player.allIn = true;
         player.lastActionLabel = `全下 ${player.currentBet}`;
-        pushLog(state, `${player.name} 跟注全下 ${paid}`);
       } else {
         player.lastActionLabel = `跟注 ${paid}`;
-        pushLog(state, `${player.name} 跟注 ${paid}`);
       }
       recordActionAndPot(state, {
         playerId: player.id,
         playerName: player.name,
-        actionType: player.allIn ? 'allin' : 'call',
+        actionType: 'call',
         actionLabel: player.lastActionLabel,
         amountAdded: paid,
         timestamp: now,
@@ -1032,18 +1039,16 @@ export function applyPlayerAction(
     if (player.chips === 0) {
       player.allIn = true;
       player.lastActionLabel = `全下 ${clampedTarget}`;
-      pushLog(state, `${player.name} 全下至 ${clampedTarget}`);
     } else if (isOpeningBet) {
       player.lastActionLabel = `下注 ${clampedTarget}`;
-      pushLog(state, `${player.name} 下注 ${clampedTarget}`);
     } else {
       player.lastActionLabel = `加注至 ${clampedTarget}`;
-      pushLog(state, `${player.name} 加注至 ${clampedTarget}`);
     }
     recordActionAndPot(state, {
       playerId: player.id,
       playerName: player.name,
-      actionType: player.allIn ? 'allin' : isOpeningBet ? 'bet' : 'raise',
+      actionType: isOpeningBet ? 'bet' : 'raise',
+      isFullRaise,
       actionLabel: player.lastActionLabel,
       amountAdded: addedChips,
       timestamp: now,
@@ -1140,6 +1145,7 @@ function resetStreetBets(state: TableState): void {
     p.actedThisRound = false;
     if (p.inHand && !p.folded && !p.allIn) {
       p.lastActionLabel = undefined;
+    p.lastActionType = undefined;
     }
   }
   state.currentBet = 0;
@@ -1248,7 +1254,8 @@ export function revealPlayerCards(
     return { ok: true };
   }
   player.revealed = true;
-  player.lastActionLabel = '亮牌';
+  player.lastActionLabel = 'SHOW';
+  player.lastActionType = 'reveal';
   pushLog(state, `${player.name} 亮出了手牌`);
 
   const latestRecord = state.handHistory[state.handHistory.length - 1];
@@ -1697,6 +1704,7 @@ export function sanitizeTableForPlayer(state: TableState, viewerId: string): Cli
       currentBet: p.currentBet,
       totalContributed: p.totalContributed,
       lastActionLabel: p.lastActionLabel,
+      lastActionType: p.lastActionType,
       handEvaluation,
       achievements: p.achievements ?? [],
       achievementDates: p.achievementDates ?? {},

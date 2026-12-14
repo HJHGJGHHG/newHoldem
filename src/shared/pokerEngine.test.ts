@@ -444,13 +444,13 @@ test('hole cards deal clockwise starting from SB and postflop distinguishes Bet 
   const p1Avail = getAvailableActions(table, 'p1')!;
   assert.equal(p1Avail.isOpeningBet, true);
   applyPlayerAction(table, 'p1', { type: 'raise', amount: 40 }, 1400);
-  assert.equal(table.players.find((p) => p.id === 'p1')?.lastActionLabel, '下注 40');
+  assert.equal(table.players.find((p) => p.id === 'p1')?.lastActionLabel, 'BET 40');
 
   // Next actor P2 faces a bet -> isOpeningBet === false -> raise label is 加注至
   const p2Avail = getAvailableActions(table, 'p2')!;
   assert.equal(p2Avail.isOpeningBet, false);
   applyPlayerAction(table, 'p2', { type: 'raise', amount: 100 }, 1500);
-  assert.equal(table.players.find((p) => p.id === 'p2')?.lastActionLabel, '加注至 100');
+  assert.equal(table.players.find((p) => p.id === 'p2')?.lastActionLabel, 'RAISE TO 100');
 });
 
 test('3-player short-stacked BB keeps preflop opening call at full bigBlind', () => {
@@ -754,3 +754,90 @@ test('botAutoReveal automatically reveals bot hole cards at hand end without lea
 
 
 
+
+function actionLabelTable(chips = [2000, 2000, 2000]) {
+  const table = createTableState('LABELS', 10, 20);
+  chips.forEach((stack, i) => addPlayerToTable(table, { id: 'label' + i, name: 'Label ' + i, chips: stack }));
+  startNewHand(table, () => 0.4, 1000);
+  return table;
+}
+
+function actNow(table: ReturnType<typeof createTableState>, action: PlayerAction) {
+  const id = table.currentTurnPlayerId!;
+  assert.equal(applyPlayerAction(table, id, action, 1100).ok, true);
+  return table.currentHandActions.filter(item => item.playerId === id).at(-1)!;
+}
+
+test('preflop limp-call and limp-raise retain paid amount, total, and raise level', () => {
+  for (const response of ['call', 'raise', 'fold'] as const) {
+    const table = actionLabelTable();
+    assert.equal(actNow(table, { type: 'call' }).actionLabel, 'LIMP 20');
+    assert.equal(actNow(table, { type: 'raise', amount: 60 }).actionLabel, 'RAISE TO 60');
+    actNow(table, { type: 'call' });
+    const result = actNow(table, { type: response, amount: 180 });
+    assert.equal(result.displayAction, 'LIMP ' + response.toUpperCase());
+    if (response === 'call') {
+      assert.equal(result.amountAdded, 40);
+      assert.equal(result.totalBet, 60);
+    }
+    if (response === 'raise') assert.equal(result.betLevel, 3);
+  }
+});
+
+test('preflop 3-bet and 4-bet reset on flop, then check-raise is identified', () => {
+  const table = actionLabelTable();
+  assert.equal(actNow(table, { type: 'raise', amount: 60 }).actionLabel, 'RAISE TO 60');
+  assert.equal(actNow(table, { type: 'raise', amount: 180 }).actionLabel, '3-BET TO 180');
+  assert.equal(actNow(table, { type: 'raise', amount: 400 }).actionLabel, '4-BET TO 400');
+  actNow(table, { type: 'call' }); actNow(table, { type: 'call' });
+  assert.equal(table.phase, 'flop');
+  assert.equal(actNow(table, { type: 'check' }).actionLabel, 'CHECK');
+  assert.equal(actNow(table, { type: 'raise', amount: 40 }).actionLabel, 'BET 40');
+  actNow(table, { type: 'call' });
+  assert.equal(actNow(table, { type: 'raise', amount: 120 }).actionLabel, 'CHECK RAISE TO 120');
+  assert.equal(actNow(table, { type: 'raise', amount: 300 }).actionLabel, '3-BET TO 300');
+});
+
+test('short all-in calls remain calls and short raises do not reopen action', () => {
+  const table = actionLabelTable();
+  actNow(table, { type: 'raise', amount: 100 });
+  const caller = table.players.find(p => p.id === table.currentTurnPlayerId)!;
+  caller.chips = 20;
+  const call = actNow(table, { type: 'call' });
+  assert.equal(call.actionType, 'call'); assert.equal(call.isAllIn, true);
+  assert.equal(call.actionLabel, 'CALL 20 · ALL-IN');
+  assert.equal(call.totalBet, 30);
+  const short = table.players.find(p => p.id === table.currentTurnPlayerId)!;
+  short.chips = 120;
+  const raise = actNow(table, { type: 'raise', amount: 140 });
+  assert.equal(raise.isFullRaise, false);
+  assert.equal(raise.betLevel, 2);
+  assert.equal(raise.actionLabel, 'RAISE TO 140 · ALL-IN · SHORT');
+  assert.equal(getAvailableActions(table, table.currentTurnPlayerId!)?.canRaise, false);
+});
+
+test('unraised multiway limps end with a big-blind CHECK', () => {
+  const table = actionLabelTable();
+  assert.equal(actNow(table, { type: 'call' }).displayAction, 'LIMP');
+  assert.equal(actNow(table, { type: 'call' }).displayAction, 'LIMP');
+  assert.equal(actNow(table, { type: 'check' }).displayAction, 'CHECK');
+  assert.equal(table.phase, 'flop');
+});
+
+test('postflop check-call/check-fold are street scoped and all-in full raises reopen action', () => {
+  for (const response of ['call', 'fold'] as const) {
+    const table = actionLabelTable();
+    actNow(table, { type: 'call' }); actNow(table, { type: 'call' }); actNow(table, { type: 'check' });
+    actNow(table, { type: 'check' }); actNow(table, { type: 'raise', amount: 40 }); actNow(table, { type: 'call' });
+    assert.equal(actNow(table, { type: response }).displayAction, 'CHECK ' + response.toUpperCase());
+  }
+  const table = actionLabelTable();
+  actNow(table, { type: 'raise', amount: 60 });
+  const player = table.players.find(p => p.id === table.currentTurnPlayerId)!;
+  player.chips = 170;
+  const raise = actNow(table, { type: 'raise', amount: 180 });
+  assert.equal(raise.actionLabel, '3-BET TO 180 · ALL-IN');
+  assert.equal(raise.isFullRaise, true);
+  actNow(table, { type: 'call' });
+  assert.equal(getAvailableActions(table, table.currentTurnPlayerId!)?.canRaise, true);
+});

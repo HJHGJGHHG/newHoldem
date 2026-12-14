@@ -179,3 +179,25 @@ test('breaks ties accurately using kickers and detects exact ties', () => {
   assert.ok(pairAcesKingKicker.score > pairAcesQueenKicker.score);
   assert.equal(boardPlayTie1.score, boardPlayTie2.score);
 });
+
+test('English hand names include decisive ranks and distinguish both halves of a full house', () => {
+  const suits: Suit[] = ['clubs', 'hearts', 'spades', 'diamonds'];
+  const evaluate = (ranks: Rank[]) => evaluateBestHand(ranks.map((rank, i) => c(rank, suits[i % 4]))).categoryName;
+  assert.equal(evaluate([6, 6]), 'PAIR OF 6S');
+  assert.equal(evaluate([14, 11]), 'ACE HIGH');
+  assert.equal(evaluate([10, 10, 10, 6, 6]), 'FULL HOUSE, 10S FULL OF 6S');
+  assert.equal(evaluate([6, 6, 6, 10, 10]), 'FULL HOUSE, 6S FULL OF 10S');
+  assert.equal(evaluate([13, 13, 10, 10, 2]), 'TWO PAIR, KINGS AND 10S');
+  assert.equal(evaluate([14, 2, 3, 4, 5]), '5 HIGH STRAIGHT');
+  assert.equal(evaluate([12, 12, 12, 12, 2]), 'FOUR OF A KIND, QUEENS');
+  assert.equal(evaluate([9, 9, 9, 14, 2]), 'THREE OF A KIND, 9S');
+  assert.equal(evaluateBestHand([14, 13, 12, 11, 10].map(rank => c(rank as Rank, 'spades'))).categoryName, 'ROYAL FLUSH');
+  assert.equal(evaluateBestHand([9, 8, 7, 6, 5].map(rank => c(rank as Rank, 'clubs'))).categoryName, '9 HIGH STRAIGHT FLUSH');
+  assert.equal(evaluateBestHand([14, 11, 8, 6, 2].map(rank => c(rank as Rank, 'hearts'))).categoryName, 'ACE HIGH FLUSH');
+});
+
+test('board-only best hand has the same English name for both players', () => {
+  const board = [10, 11, 12, 13, 14].map(rank => c(rank as Rank, 'hearts'));
+  assert.equal(evaluateBestHand([...board, c(2, 'clubs'), c(3, 'clubs')]).categoryName, 'ROYAL FLUSH');
+  assert.equal(evaluateBestHand([...board, c(6, 'spades'), c(6, 'clubs')]).categoryName, 'ROYAL FLUSH');
+});

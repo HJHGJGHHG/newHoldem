@@ -629,7 +629,7 @@ export default function App() {
 
     eventsToPlay.forEach((ev, idx) => {
       let actionKind: ChipActionKind = "call";
-      if (ev.actionType === "allin") actionKind = "allin";
+      if (ev.isAllIn || ev.actionType === "allin") actionKind = "allin";
       else if (ev.actionType === "raise" || ev.actionType === "bet")
         actionKind = "raise";
       else if (ev.actionType === "blind") actionKind = "blind";
