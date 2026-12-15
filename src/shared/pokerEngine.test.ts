@@ -841,3 +841,27 @@ test('postflop check-call/check-fold are street scoped and all-in full raises re
   actNow(table, { type: 'call' });
   assert.equal(getAvailableActions(table, table.currentTurnPlayerId!)?.canRaise, true);
 });
+
+test('limp-reraise followed by another raise is labelled 5-BET rather than another LIMP RAISE', () => {
+  const table = actionLabelTable();
+  actNow(table, { type: 'call' });
+  actNow(table, { type: 'raise', amount: 60 });
+  actNow(table, { type: 'call' });
+  assert.equal(actNow(table, { type: 'raise', amount: 180 }).displayAction, 'LIMP RAISE');
+  assert.equal(actNow(table, { type: 'raise', amount: 400 }).displayAction, '4-BET');
+  actNow(table, { type: 'call' });
+  const result = actNow(table, { type: 'raise', amount: 900 });
+  assert.equal(result.displayAction, '5-BET');
+  assert.equal(result.betLevel, 5);
+});
+
+test('limp-call followed by a later reraise is labelled with the current bet level', () => {
+  const table = actionLabelTable();
+  actNow(table, { type: 'call' });
+  actNow(table, { type: 'call' });
+  actNow(table, { type: 'raise', amount: 60 });
+  assert.equal(actNow(table, { type: 'call' }).displayAction, 'LIMP CALL');
+  assert.equal(actNow(table, { type: 'raise', amount: 180 }).displayAction, 'LIMP RAISE');
+  actNow(table, { type: 'call' });
+  assert.equal(actNow(table, { type: 'raise', amount: 400 }).displayAction, '4-BET');
+});

@@ -22,7 +22,7 @@ export function describeAction(
   if (action.actionType === 'raise') {
     name = action.isFullRaise === false ? 'RAISE' : level >= 3 ? level + '-BET' : 'RAISE';
   }
-  const limped = ownActions.some(item => item.displayAction === 'LIMP');
+  const limped = ownActions.length === 1 && ownActions[0].displayAction === 'LIMP';
   const checked = ownActions.length === 1 && ownActions[0].actionType === 'check';
   if (limped && ['call', 'raise', 'fold'].includes(action.actionType)) {
     name = 'LIMP ' + action.actionType.toUpperCase();
@@ -66,4 +66,13 @@ export function actionKind(label: string): string {
   if (/SHOW/.test(text)) return 'reveal';
   if (/ALL-IN/.test(text)) return 'allin';
   return 'check';
+}
+
+// Explicit wording can recover the action behind legacy all-in records.
+export function replayActionType(actionType: string | undefined, label: string): string {
+  const type = actionType?.trim();
+  if (type && type !== 'allin') return type;
+  const inferred = actionKind(label);
+  if (type === 'allin' && !['call', 'bet', 'raise'].includes(inferred)) return type;
+  return inferred;
 }

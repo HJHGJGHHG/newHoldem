@@ -1,4 +1,4 @@
-import { actionKind } from '../src/shared/actionLabels';
+import { replayActionType } from '../src/shared/actionLabels';
 import { evaluateBestHand } from '../src/shared/handEvaluator';
 import {
   SESSION_PATTERN_META,
@@ -126,19 +126,6 @@ function normalizeHeroAction(actionType: string): 'raise' | 'call' | 'check' | '
   return 'fold';
 }
 
-function inferActionTypeFromReplay(actionType: string | undefined, actionLabel: string): string {
-  if (actionType && actionType.trim()) return actionType.trim();
-  const label = actionLabel.trim();
-  if (label.startsWith('小盲') || label.startsWith('大盲')) return 'blind';
-  if (label.includes('退还')) return 'refund';
-  if (label.includes('弃牌')) return 'fold';
-  if (label.includes('让牌') || label.includes('过牌')) return 'check';
-  if (label.includes('全下')) return 'allin';
-  if (label.includes('加注')) return 'raise';
-  if (label.includes('下注')) return 'bet';
-  if (label.includes('跟注')) return 'call';
-  return actionKind(label);
-}
 
 interface PostflopDrawProfile {
   hasFlushDraw: boolean;
@@ -439,13 +426,16 @@ export function generateHandReview(params: GenerateHandReviewParams): HandReview
           street: act.street,
           actorId: act.playerId,
           actorName: act.playerName,
-          actionType: inferActionTypeFromReplay(act.actionType, act.actionLabel),
+          actionType: replayActionType(act.actionType, act.actionLabel),
           actionLabel: act.actionLabel,
           amountAdded: act.amountAdded,
           potAfter: act.potAfter,
           timestamp: act.timestamp,
         }))
-      : record.potTimeline ?? [];
+      : (record.potTimeline ?? []).map(event => ({
+          ...event,
+          actionType: replayActionType(event.actionType, event.actionLabel),
+        }));
 
   const streetEventsMap = new Map<
     'preflop' | 'flop' | 'turn' | 'river',

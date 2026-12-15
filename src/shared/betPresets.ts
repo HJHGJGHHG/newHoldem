@@ -37,3 +37,12 @@ export function getBetPresets(available: AvailableActions | null, pot: number, m
   }
   return deduped;
 }
+
+const compactAmount = new Intl.NumberFormat('en-US', {
+  notation: 'compact',
+  maximumFractionDigits: 2,
+});
+
+export function formatPresetAmount(amount: number): string {
+  return amount >= 1000 ? compactAmount.format(amount) : String(amount);
+}

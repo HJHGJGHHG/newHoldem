@@ -1,4 +1,4 @@
-import { getBetPresets } from '../shared/betPresets';
+import { formatPresetAmount, getBetPresets } from '../shared/betPresets';
 import { useEffect, useMemo, useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import type { AvailableActions, PlayerAction } from '../shared/types';
@@ -147,6 +147,8 @@ export function ActionDock({
               return (
                 <button
                   key={preset.id}
+                  title={preset.label + ' ' + preset.amount.toLocaleString()}
+                  aria-label={preset.label + ' ' + preset.amount}
                   type="button"
                   disabled={disabled}
                   onClick={() => setRaiseAmount(preset.amount)}
@@ -162,7 +164,7 @@ export function ActionDock({
                 >
                   <span>{preset.label}</span>
                   <span className="font-mono-num text-[10px] opacity-75">
-                    {preset.amount}
+                    {formatPresetAmount(preset.amount)}
                   </span>
                 </button>
               );
