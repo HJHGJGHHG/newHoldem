@@ -600,7 +600,7 @@ export function BlindSettingsModal({
 
         {/* Tab 2: Companion & Audio Settings */}
         {activeTab === 'companion' && (
-          <div className="max-h-[76vh] overflow-y-auto p-6 space-y-6">
+          <div className="max-h-[calc(var(--app-height,100dvh)*0.76)] overflow-y-auto p-6 space-y-6">
             {isHost && (
               <section className="space-y-3">
                 <div className="text-sm font-medium">陪练管理</div>

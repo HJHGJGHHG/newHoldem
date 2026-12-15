@@ -1,4 +1,5 @@
 import { actionKind } from '../shared/actionLabels';
+import { getViewportScale } from '../utils/viewportScale';
 import { Component, type ReactNode, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -349,7 +350,10 @@ function PokerScene3DInner({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    const renderPixelRatio = () => isSoftwareGl ? 1 : Math.min(
+      window.devicePixelRatio * getViewportScale(window.innerWidth, window.innerHeight), 2,
+    );
+    renderer.setPixelRatio(renderPixelRatio());
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1494,6 +1498,7 @@ function PokerScene3DInner({
       const h = container.clientHeight || window.innerHeight;
       camera.aspect = w / Math.max(1, h);
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(renderPixelRatio());
       renderer.setSize(w, h);
       cameraGoalFnRef.current?.();
     };

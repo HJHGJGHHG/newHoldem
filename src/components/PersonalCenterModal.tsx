@@ -425,7 +425,7 @@ export function PersonalCenterModal({
       onClick={onClose}
     >
       <div
-        className="flex max-h-[89dvh] w-full max-w-[944px] flex-col md:flex-row overflow-hidden rounded-lg border border-white/[0.1] bg-[#0B0D0F] text-[#F3F1EC] shadow-2xl"
+        className="flex max-h-[calc(var(--app-height,100dvh)*0.89)] w-full max-w-[944px] flex-col md:flex-row overflow-hidden rounded-lg border border-white/[0.1] bg-[#0B0D0F] text-[#F3F1EC] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Left Identity Spine */}

@@ -98,7 +98,7 @@ export function HandRankingsModal({
       onClick={onClose}
     >
       <div
-        className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-white/[0.11] bg-[#0C0F11] shadow-[0_28px_72px_rgba(0,0,0,0.85)]"
+        className="flex max-h-[calc(var(--app-height,100dvh)*0.88)] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-white/[0.11] bg-[#0C0F11] shadow-[0_28px_72px_rgba(0,0,0,0.85)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 px-6 pt-5 pb-3">

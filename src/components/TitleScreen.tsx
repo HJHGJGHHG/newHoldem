@@ -219,7 +219,7 @@ export function TitleScreen({
         fadingOut
           ? 'fixed inset-0 z-30 pointer-events-none animate-lobby-fade-out'
           : 'relative z-10'
-      } flex min-h-dvh flex-col justify-between overflow-x-hidden ${
+      } flex min-h-[var(--app-height,100dvh)] flex-col justify-between overflow-x-hidden ${
         isDesktop
           ? 'bg-gradient-to-b from-[#080A0B]/74 via-[#080A0B]/34 to-[#080A0B]/78 lg:bg-gradient-to-r lg:from-[#080A0B]/92 lg:via-[#080A0B]/58 lg:to-[#080A0B]/12'
           : 'bg-[radial-gradient(ellipse_at_top,#10261E_0%,#090B0C_68%)]'

@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { getViewportScale } from "../utils/viewportScale";
 import { Flame } from "lucide-react";
 import {
   ACHIEVEMENT_MAP,
@@ -709,8 +710,9 @@ function AchievementHoverCard({
     typeof document !== "undefined" &&
     typeof window !== "undefined"
   ) {
-    const cardWidth = 224;
-    const margin = 12;
+    const scale = getViewportScale(window.innerWidth, window.innerHeight);
+    const cardWidth = 224 * scale;
+    const margin = 12 * scale;
     const idealLeft = anchorRect.left + anchorRect.width / 2 - cardWidth / 2;
     const clampedLeft = Math.max(
       margin,
@@ -718,9 +720,9 @@ function AchievementHoverCard({
     );
     const preferTop = placement === "top";
     const openAbove = preferTop
-      ? anchorRect.top > 150
-      : anchorRect.bottom + 150 > window.innerHeight;
-    const topPos = openAbove ? anchorRect.top - 8 : anchorRect.bottom + 8;
+      ? anchorRect.top > 150 * scale
+      : anchorRect.bottom + 150 * scale > window.innerHeight;
+    const topPos = openAbove ? anchorRect.top - 8 * scale : anchorRect.bottom + 8 * scale;
 
     return createPortal(
       <div
@@ -728,10 +730,11 @@ function AchievementHoverCard({
         data-testid={`achievement-tooltip-${id}`}
         style={{
           position: "fixed",
-          left: `${clampedLeft}px`,
-          top: `${topPos}px`,
+          zoom: scale,
+          left: `${clampedLeft / scale}px`,
+          top: `${topPos / scale}px`,
           transform: openAbove ? "translateY(-100%)" : undefined,
-          width: `${cardWidth}px`,
+          width: `${cardWidth / scale}px`,
           zIndex: 90,
         }}
         className="pointer-events-none rounded-md border border-white/[0.14] bg-[#0C0F11]/98 p-3 text-left shadow-[0_14px_36px_rgba(0,0,0,0.82)]"

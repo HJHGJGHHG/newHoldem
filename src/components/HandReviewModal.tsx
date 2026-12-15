@@ -238,7 +238,7 @@ export function HandReviewModal({
       onClick={onClose}
     >
       <div
-        className="flex max-h-[91dvh] w-full max-w-[1040px] flex-col overflow-hidden rounded-lg border border-white/[0.1] bg-[#0B0D0F] text-[#F3F1EC] shadow-2xl"
+        className="flex max-h-[calc(var(--app-height,100dvh)*0.91)] w-full max-w-[1040px] flex-col overflow-hidden rounded-lg border border-white/[0.1] bg-[#0B0D0F] text-[#F3F1EC] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Editorial Masthead (matches TableAnalyticsDrawer) */}

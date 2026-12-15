@@ -29,7 +29,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex min-h-dvh items-center justify-center bg-[#090B0C] p-6 text-[#F3F1EC]">
+        <div className="flex min-h-[var(--app-height,100dvh)] items-center justify-center bg-[#090B0C] p-6 text-[#F3F1EC]">
           <div className="w-full max-w-md border border-white/[0.12] bg-[#0F1214] p-6 rounded-md space-y-4">
             <h1 className="font-display text-2xl font-bold text-[#F5F2EB]">
               牌室连接异常

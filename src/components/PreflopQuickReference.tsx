@@ -43,7 +43,7 @@ export function PreflopQuickReference({ currentPosition, heroHand, playerCount, 
   return (
     <div className="pointer-events-auto fixed inset-0 z-[80] flex items-center justify-center bg-black/65 p-3" onClick={onClose}>
       <div ref={panel} role="dialog" aria-modal="true" aria-label="翻前 GTO 速查"
-        className="max-h-[94dvh] w-full max-w-[500px] overflow-y-auto rounded-xl border border-white/15 bg-[#0B0F11] p-4 text-[#E4EAE6] shadow-2xl"
+        className="max-h-[calc(var(--app-height,100dvh)*0.94)] w-full max-w-[500px] overflow-y-auto rounded-xl border border-white/15 bg-[#0B0F11] p-4 text-[#E4EAE6] shadow-2xl"
         onClick={event => event.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-sm font-semibold">翻前 GTO 速查</h2>

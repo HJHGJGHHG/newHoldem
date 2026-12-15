@@ -743,7 +743,7 @@ export function PokerTable({
   }, [table.allInRunout, table.phase, table.players.length, table.winners, activeTurnPlayer]);
 
   return (
-    <div className={`pointer-events-none relative z-10 flex min-h-dvh flex-col justify-between text-[#F3F1EC] ${analyticsOpen && isDesktop ? "md:mr-[410px]" : ""}`}>
+    <div className={`pointer-events-none relative z-10 flex min-h-[var(--app-height,100dvh)] flex-col justify-between text-[#F3F1EC] ${analyticsOpen && isDesktop ? "md:mr-[410px]" : ""}`}>
       {/* Slim Perimeter Top Bar (clean unboxed luxury nav, zero duplicate chat/emoji buttons) */}
       <header className="pointer-events-auto flex items-center justify-between gap-2 border-b border-white/[0.06] bg-[#0A0C0E]/82 backdrop-blur-md px-3 py-2 sm:gap-4 sm:px-6">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">

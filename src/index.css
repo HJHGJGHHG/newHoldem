@@ -557,3 +557,8 @@ input[type='range'].poker-slider::-moz-range-thumb:hover {
     display: none;
   }
 }
+
+/* Scale controls and the table together using the available viewport. */
+#root {
+  zoom: var(--ui-scale, 1);
+}

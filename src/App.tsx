@@ -1194,7 +1194,7 @@ export default function App() {
   );
 
   return (
-    <div className="relative min-h-dvh bg-[#090B0C]">
+    <div className="relative min-h-[var(--app-height,100dvh)] bg-[#090B0C]">
       {/* Desktop (>=768px) Three.js 3D Poker Table; falls back cleanly to 2D if WebGL is unavailable */}
       {use3D && (
         <div className={`fixed inset-0 z-0 ${analyticsOpen && !isLobby ? "md:right-[410px]" : ""}`}>
