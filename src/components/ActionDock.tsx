@@ -118,30 +118,38 @@ export function ActionDock({
     <div
       data-testid="action-dock"
       aria-disabled={disabled || undefined}
-      className={`flex flex-col gap-2.5 rounded-md border bg-[#0B0E10]/94 backdrop-blur-md px-3.5 py-2.5 sm:px-4 sm:py-3 shadow-[0_12px_32px_rgba(0,0,0,0.48)] ${
+      className={`action-dock-container flex flex-col gap-2.5 rounded-md border bg-[#0B0E10]/94 backdrop-blur-md px-3.5 py-2.5 sm:px-4 sm:py-3 shadow-[0_12px_32px_rgba(0,0,0,0.48)] ${
         disabled ? 'border-[#D4A853]/20 opacity-85' : 'border-[#D4A853]/30'
       }`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 md:grid md:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="flex min-w-0 items-center gap-1.5 text-xs">
           <span
-            className={`h-1.5 w-1.5 rounded-full ${
+            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
               disabled ? 'bg-[#F59E0B] animate-pulse' : 'bg-[#D4A853]'
             }`}
             aria-hidden="true"
           />
           <span
             data-testid={disabled ? 'action-dock-reconnecting' : 'action-dock-turn-label'}
-            className="whitespace-nowrap font-semibold text-[#F0DFB3]"
+            className="shrink-0 whitespace-nowrap font-semibold text-[#F0DFB3]"
           >
             {disabled ? (disabledReason ?? '网络重连中，请稍候…') : `${secondsRemaining != null ? '剩余 ' + secondsRemaining + ' 秒' : ''}`}
           </span>
-
+          {handEvaluationName && (
+            <span
+              data-testid="action-dock-hand-evaluation"
+              title={handEvaluationName}
+              className="min-w-0 truncate font-medium text-[#E8CF96]"
+            >
+              {handEvaluationName}
+            </span>
+          )}
         </div>
 
         {/* Standard Texas Hold'em pot-fraction sizing presets with exact amounts */}
         {raisePresets.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1 md:flex-nowrap">
             {raisePresets.map((preset) => {
               const isSelected = clampedRaise === preset.amount;
               return (
@@ -152,7 +160,7 @@ export function ActionDock({
                   type="button"
                   disabled={disabled}
                   onClick={() => setRaiseAmount(preset.amount)}
-                  className={`touch-manipulation inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed ${
+                  className={`touch-manipulation inline-flex items-center gap-0.5 rounded border px-1.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed ${
                     preset.accent
                       ? isSelected
                         ? 'border-[#D4A853] bg-[#362C19] font-semibold text-[#FAF0D7]'
@@ -163,7 +171,7 @@ export function ActionDock({
                   }`}
                 >
                   <span>{preset.label}</span>
-                  <span className="font-mono-num text-[10px] opacity-75">
+                  <span className="action-preset-amount font-mono-num text-[10px] opacity-75">
                     {formatPresetAmount(preset.amount)}
                   </span>
                 </button>
@@ -253,14 +261,7 @@ export function ActionDock({
           </div>
         )}
       </div>
-      {handEvaluationName && (
-        <div
-          data-testid="action-dock-hand-evaluation"
-          className="border-t border-white/[0.07] pt-2 text-xs font-medium leading-relaxed text-[#E8CF96]"
-        >
-          {handEvaluationName}
-        </div>
-      )}
+
     </div>
   );
 }
