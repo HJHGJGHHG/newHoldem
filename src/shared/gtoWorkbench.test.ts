@@ -376,3 +376,32 @@ test('postflop matrix folds pure air facing bets and workbench offers realistic 
   const totalFreq = wb.actionOptions.reduce((s, o) => s + o.gtoFreqPct, 0);
   assert.equal(totalFreq, 100, `Action option frequencies must sum to 100, got ${totalFreq}`);
 });
+
+import { buildPreflopReference, QUICK_POSITIONS } from './preflopQuickReference';
+
+test('preflop quick reference covers all 169 hands with normalized frequencies per position and scenario', () => {
+  for (const position of QUICK_POSITIONS) {
+    for (const scenario of [0, 1, 2]) {
+      const cells = buildPreflopReference(position, scenario, false);
+      assert.equal(cells.length, 169);
+      assert.equal(new Set(cells.map(cell => cell.hand)).size, 169);
+      assert.equal(cells[1].hand, 'AKs');
+      assert.equal(cells[13].hand, 'AKo');
+      for (const cell of cells) {
+        assert.equal(cell.raise + cell.call + cell.check + cell.fold, 100);
+        assert.ok([cell.raise, cell.call, cell.check, cell.fold].every(value => value >= 0 && value <= 100));
+      }
+    }
+  }
+});
+
+test('position and scenario change ranges, and BB versus limp permits check instead of fold', () => {
+  const utg = buildPreflopReference('UTG', 0, false);
+  const btn = buildPreflopReference('BTN', 0, false);
+  assert.ok(btn.reduce((sum, cell) => sum + cell.raise, 0) > utg.reduce((sum, cell) => sum + cell.raise, 0));
+  const bb = buildPreflopReference('BB', 0, false);
+  assert.ok(bb.every(cell => cell.fold === 0 && cell.call === 0));
+  assert.equal(bb.find(cell => cell.hand === '72o')?.check, 100);
+  assert.notDeepEqual(buildPreflopReference('SB', 0, true), buildPreflopReference('SB', 0, false));
+  assert.notDeepEqual(btn, buildPreflopReference('BTN', 1, false));
+});

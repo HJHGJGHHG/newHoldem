@@ -1,6 +1,8 @@
+import { PreflopQuickReference } from './PreflopQuickReference';
+import { toCanonicalHandKey } from '../shared/gtoPreflopRanges';
 import { formatHandEvaluation } from '../shared/handEvaluator';
 import { actionKind, englishActionLabel } from '../shared/actionLabels';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   Check,
@@ -175,6 +177,8 @@ export function PokerTable({
   });
   const chatMessages = chatEnabled ? roomMessages : EMPTY_CHAT;
   const [chatOpen, setChatOpen] = useState(false);
+  const [preflopOpen, setPreflopOpen] = useState(false);
+  const closePreflop = useCallback(() => setPreflopOpen(false), []);
   const [blindModalOpen, setBlindModalOpen] = useState(false);
   const [fillingBots, setFillingBots] = useState(false);
   const fillBotsTimerRef = useRef<number | null>(null);
@@ -557,6 +561,7 @@ export function PokerTable({
         },
         {
           modalBlocked:
+            preflopOpen ||
             externalModalOpen ||
             blindModalOpen ||
             handReviewOpen ||
@@ -580,6 +585,7 @@ export function PokerTable({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [
+    preflopOpen,
     externalModalOpen,
     blindModalOpen,
     handReviewOpen,
@@ -833,6 +839,8 @@ export function PokerTable({
 
         {/* Clean Unboxed Right Controls */}
         <nav aria-label="牌桌工具" className="flex items-center gap-1 sm:gap-3 shrink-0">
+          <button type="button" data-testid="open-preflop-reference" onClick={() => setPreflopOpen(true)}
+            className="h-8 whitespace-nowrap px-2 text-xs text-[#E8CF96] hover:text-white">翻前 GTO</button>
           {isDesktop && (
             <button
               type="button"
@@ -1393,6 +1401,7 @@ export function PokerTable({
             disabledReason={isReconnecting ? '网络重连中，请稍候…' : undefined}
             hotkeysDisabled={
               isReconnecting ||
+              preflopOpen ||
               externalModalOpen ||
               inspectedPlayerId !== null ||
               chatOpen ||
@@ -1425,6 +1434,13 @@ export function PokerTable({
         requestedTab={requestedAnalyticsTab}
         onClose={() => setAnalyticsOpen(false)}
       />
+
+      {preflopOpen && (
+        <PreflopQuickReference currentPosition={seatPositionMap.get(myPlayerId)}
+          heroHand={selfPlayer?.holeCards?.length === 2 ? toCanonicalHandKey(selfPlayer.holeCards) : null}
+          playerCount={table.players.filter(player => player.inHand).length || table.players.length}
+          onClose={closePreflop} />
+      )}
 
       <BlindSettingsModal
         open={blindModalOpen}
