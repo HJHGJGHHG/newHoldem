@@ -98,7 +98,7 @@ export function ActionDock({
           {handEvaluationName && (
             <>
               <span aria-hidden="true" className="text-white/20">·</span>
-              <span className="font-medium text-[#E8CF96]">
+              <span data-testid="action-dock-hand-evaluation" className="font-medium text-[#E8CF96]">
                 {handEvaluationName}
               </span>
             </>
@@ -253,6 +253,14 @@ export function ActionDock({
           </div>
         )}
       </div>
+      {handEvaluationName && (
+        <div
+          data-testid="action-dock-hand-evaluation"
+          className="border-t border-white/[0.07] pt-2 text-xs font-medium leading-relaxed text-[#E8CF96]"
+        >
+          {handEvaluationName}
+        </div>
+      )}
     </div>
   );
 }
