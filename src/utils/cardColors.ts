@@ -5,5 +5,5 @@ export const SUIT_COLORS: Record<Suit, string> = {
   spades: '#12151B',
   hearts: '#C61D28',
   clubs: '#15803D',
-  diamonds: '#D48806',
+  diamonds: '#EA580C',
 };
