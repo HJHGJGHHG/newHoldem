@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import type { Card, Suit } from '../shared/types';
+import { SUIT_COLORS } from '../utils/cardColors';
 import { PlayingCard } from './PlayingCard';
 
 export type RankingsModalTab = 'rankings' | 'gallery';
@@ -24,11 +25,11 @@ const RANKINGS = [
   { rank: '10', name: '高牌', example: 'A♣ J♠ 9♦ 6♥ 2♣', desc: '按单张最大点数比大小' },
 ];
 
-const SUIT_OPTIONS: Array<{ id: Suit; label: string; symbol: string; isRed: boolean }> = [
-  { id: 'spades', label: '黑桃', symbol: '♠', isRed: false },
-  { id: 'hearts', label: '红心', symbol: '♥', isRed: true },
-  { id: 'diamonds', label: '方块', symbol: '♦', isRed: true },
-  { id: 'clubs', label: '梅花', symbol: '♣', isRed: false },
+const SUIT_OPTIONS: Array<{ id: Suit; label: string; symbol: string }> = [
+  { id: 'spades', label: '黑桃', symbol: '♠' },
+  { id: 'hearts', label: '红心', symbol: '♥' },
+  { id: 'diamonds', label: '方块', symbol: '♦' },
+  { id: 'clubs', label: '梅花', symbol: '♣' },
 ];
 
 export function HandRankingsModal({
@@ -189,7 +190,7 @@ export function HandRankingsModal({
                           : 'text-[#8F9A95] hover:text-white border border-transparent'
                       }`}
                     >
-                      <span className={opt.isRed ? 'text-[#E34D59]' : ''}>{opt.symbol}</span>
+                      <span className="inline-flex h-4 w-4 items-center justify-center rounded-sm bg-[#FAF8F3]" style={{ color: SUIT_COLORS[opt.id] }}>{opt.symbol}</span>
                       <span>{opt.label}</span>
                     </button>
                   );

@@ -1,3 +1,4 @@
+import { SUIT_COLORS } from '../utils/cardColors';
 import * as THREE from 'three';
 import type { Card, Rank, Suit } from '../shared/types';
 
@@ -1466,7 +1467,7 @@ function drawCourtPortrait(
   ctx.strokeRect(boxX + 8, boxY + 8, boxW - 16, boxH - 16);
 
   // Inner suit pips
-  ctx.fillStyle = p.primary;
+  ctx.fillStyle = SUIT_COLORS[suit];
   drawSuitPath(ctx, suit, boxX + 28, boxY + 34, 17);
   drawSuitPath(ctx, suit, boxX + boxW - 28, boxY + boxH - 34, 17, true);
 
@@ -1789,8 +1790,7 @@ function createCardFace(card: Card, maxAniso: number): THREE.CanvasTexture {
   ctx.save();
   ctx.scale(1.5, 1.5);
 
-  const isRed = card.suit === 'hearts' || card.suit === 'diamonds';
-  const ink = isRed ? '#C80815' : '#000000';
+  const ink = SUIT_COLORS[card.suit];
   const rankStr = RANK_LABELS[card.rank];
 
   // Crisp, high-contrast ivory-linen cardstock so cards pop vividly against dark emerald felt

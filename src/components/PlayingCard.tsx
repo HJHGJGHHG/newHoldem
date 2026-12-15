@@ -1,5 +1,6 @@
 import type { Card, Suit } from '../shared/types';
 import { formatRank } from '../shared/handEvaluator';
+import { SUIT_COLORS } from '../utils/cardColors';
 import { CourtPortraitSvg } from './CourtPortraitSvg';
 
 interface PlayingCardProps {
@@ -84,8 +85,7 @@ export function PlayingCard({
 
   const isJoker = Boolean(card.joker);
   const isBigJoker = card.joker === 'big';
-  const isRed = isJoker ? isBigJoker : card.suit === 'hearts' || card.suit === 'diamonds';
-  const colorClass = isRed ? 'text-[#C61D28]' : 'text-[#12151B]';
+  const ink = SUIT_COLORS[isJoker ? (isBigJoker ? 'hearts' : 'spades') : card.suit];
   const rankStr = isJoker ? (isBigJoker ? '大鬼' : '小鬼') : formatRank(card.rank);
   const suitStr = isJoker ? '' : SUIT_LABELS[card.suit];
   const isCourt = !isJoker && card.rank >= 11 && card.rank <= 13;
@@ -135,6 +135,7 @@ export function PlayingCard({
           : 'border border-[#B7AF9E] shadow-[0_2px_0_#D5CEC0,0_6px_15px_rgba(0,0,0,0.48)]'
       } ${dimmed ? 'opacity-45 grayscale-[35%]' : ''}`}
       style={{
+        color: ink,
         backgroundImage:
           'repeating-linear-gradient(45deg, rgba(17,20,24,0.016) 0px, rgba(17,20,24,0.016) 1px, transparent 1px, transparent 3px), repeating-linear-gradient(-45deg, rgba(17,20,24,0.016) 0px, rgba(17,20,24,0.016) 1px, transparent 1px, transparent 3px)',
       }}
@@ -162,7 +163,7 @@ export function PlayingCard({
       {/* Top-left corner index */}
       {isJoker ? (
         <div
-          className={`relative z-10 flex flex-col items-center self-start font-serif font-black ${colorClass} ${jokerLetterSize}`}
+          className={`relative z-10 flex flex-col items-center self-start font-serif font-black ${jokerLetterSize}`}
         >
           {JOKER_LETTERS.map((ch) => (
             <span key={ch}>{ch}</span>
@@ -170,7 +171,7 @@ export function PlayingCard({
         </div>
       ) : (
         <div
-          className={`relative z-10 flex flex-col items-center self-start leading-[0.9] font-extrabold ${colorClass}`}
+          className={`relative z-10 flex flex-col items-center self-start leading-[0.9] font-extrabold`}
         >
           <span className="font-mono-num tracking-[-0.04em]">{rankStr}</span>
           <SuitSvg suit={card.suit} className={`${cornerPipClass} mt-[1px]`} />
@@ -178,7 +179,7 @@ export function PlayingCard({
       )}
 
       {/* Center pip (for non-court, non-joker cards) */}
-      <div className={`pointer-events-none relative z-10 flex flex-1 items-center justify-center ${colorClass}`}>
+      <div className={`pointer-events-none relative z-10 flex flex-1 items-center justify-center`}>
         {isCourt || isJoker ? null : isAceOfSpades ? (
           <div className="relative flex items-center justify-center">
             <div className="absolute -inset-1.5 rounded-full border border-[#C59B43]/45" />
@@ -192,7 +193,7 @@ export function PlayingCard({
       {/* Bottom-right corner index (mirrored) */}
       {isJoker ? (
         <div
-          className={`relative z-10 flex flex-col items-center self-end rotate-180 font-serif font-black ${colorClass} ${jokerLetterSize}`}
+          className={`relative z-10 flex flex-col items-center self-end rotate-180 font-serif font-black ${jokerLetterSize}`}
         >
           {JOKER_LETTERS.map((ch) => (
             <span key={ch}>{ch}</span>
@@ -200,7 +201,7 @@ export function PlayingCard({
         </div>
       ) : (
         <div
-          className={`relative z-10 flex flex-col items-center self-end rotate-180 leading-[0.9] font-extrabold ${colorClass}`}
+          className={`relative z-10 flex flex-col items-center self-end rotate-180 leading-[0.9] font-extrabold`}
         >
           <span className="font-mono-num tracking-[-0.04em]">{rankStr}</span>
           <SuitSvg suit={card.suit} className={`${cornerPipClass} mt-[1px]`} />

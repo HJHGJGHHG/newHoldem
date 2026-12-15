@@ -1,3 +1,4 @@
+import { SUIT_COLORS } from '../utils/cardColors';
 import { useId } from 'react';
 import type { JokerKind, Rank, Suit } from '../shared/types';
 
@@ -650,9 +651,9 @@ export function CourtPortraitSvg({ rank, suit, joker, className }: CourtPortrait
       />
 
       {/* Top & bottom inner suit pips */}
-      <SuitEmblem suit={suit} x={21} y={22} scale={0.72} fill={p.primary} />
+      <SuitEmblem suit={suit} x={21} y={22} scale={0.72} fill={SUIT_COLORS[suit]} />
       <g transform="rotate(180 70 100)">
-        <SuitEmblem suit={suit} x={21} y={22} scale={0.72} fill={p.primary} />
+        <SuitEmblem suit={suit} x={21} y={22} scale={0.72} fill={SUIT_COLORS[suit]} />
       </g>
 
       {/* Clipped Double-Headed Court Artwork */}
