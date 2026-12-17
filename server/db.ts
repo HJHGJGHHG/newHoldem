@@ -108,6 +108,19 @@ export class HoldemDatabase {
 
       CREATE INDEX IF NOT EXISTS idx_hand_history_room
         ON hand_history(room_id, id DESC);
+
+      CREATE TABLE IF NOT EXISTS feedback (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        room_id TEXT NOT NULL,
+        player_id TEXT NOT NULL,
+        player_name TEXT NOT NULL,
+        category TEXT NOT NULL,
+        message TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_feedback_created
+        ON feedback(created_at DESC);
     `);
 
     // Safe idempotent schema migrations for profile tier/avatar/equipped badge & behavioral insight columns
@@ -199,6 +212,29 @@ export class HoldemDatabase {
     } catch (err) {
       console.error('[HoldemDatabase] Failed to record hand history:', err);
     }
+  }
+
+  public recordFeedback(input: {
+    roomId: string;
+    playerId: string;
+    playerName: string;
+    category: string;
+    message: string;
+  }): void {
+    if (this.closed) return;
+    this.db
+      .prepare(
+        `INSERT INTO feedback (room_id, player_id, player_name, category, message, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        input.roomId,
+        input.playerId,
+        input.playerName,
+        input.category,
+        input.message,
+        Date.now(),
+      );
   }
 
   public getRoomHandHistory(roomId: string, limit: number = 20): HandReplayRecord[] {

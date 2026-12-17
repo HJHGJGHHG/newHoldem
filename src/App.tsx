@@ -979,6 +979,41 @@ export default function App() {
     [table?.roomId, playerId, seatSecret],
   );
 
+  const handleSubmitFeedback = useCallback(
+    async (params: {
+      category: "bug" | "suggestion" | "other";
+      message: string;
+    }): Promise<{ ok: boolean; error?: string }> => {
+      const targetRoomId = table?.roomId ?? joinedRoomRef.current?.roomId;
+      if (!targetRoomId) return { ok: false, error: "当前未加入牌桌" };
+      try {
+        const res = await fetch(
+          getApiUrl(`/api/rooms/${encodeURIComponent(targetRoomId)}/feedback`),
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Player-Id": playerId,
+              "X-Seat-Secret": seatSecret,
+            },
+            body: JSON.stringify(params),
+          },
+        );
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          error?: string;
+        };
+        if (!res.ok || !data.ok) {
+          return { ok: false, error: data.error ?? "提交反馈失败" };
+        }
+        return { ok: true };
+      } catch {
+        return { ok: false, error: "无法连接服务器，请稍后重试" };
+      }
+    },
+    [table?.roomId, playerId, seatSecret],
+  );
+
   const handleFetchSessionReview = useCallback(
     async (
       bookmarkedHandNumbers: number[],
@@ -1270,6 +1305,7 @@ export default function App() {
             onAction={handleAction}
             onSendChat={(text) => sendWs({ type: "send_chat", text })}
             onConfigureBotChat={handleConfigureBotChat}
+            onSubmitFeedback={handleSubmitFeedback}
           />
         </div>
       )}

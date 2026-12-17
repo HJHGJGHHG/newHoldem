@@ -15,7 +15,7 @@ export interface BotChatConfigRequest {
   testConnection?: boolean;
 }
 
-type SettingsTab = 'blinds' | 'companion';
+type SettingsTab = 'blinds' | 'companion' | 'feedback';
 
 interface BlindSettingsModalProps {
   open: boolean;
@@ -38,6 +38,10 @@ interface BlindSettingsModalProps {
   onConfigureBotChat?: (
     params: BotChatConfigRequest
   ) => Promise<{ ok: boolean; error?: string; status?: BotChatStatus }>;
+  onSubmitFeedback: (params: {
+    category: 'bug' | 'suggestion' | 'other';
+    message: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
   onClose: () => void;
 }
 
@@ -135,6 +139,7 @@ export function BlindSettingsModal({
   onSave,
   onToggleBotAutoReveal,
   onConfigureBotChat,
+  onSubmitFeedback,
   onClose,
 }: BlindSettingsModalProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>('blinds');
@@ -158,6 +163,10 @@ export function BlindSettingsModal({
     tone: 'ok' | 'err';
     text: string;
   } | null>(null);
+  const [feedbackCategory, setFeedbackCategory] = useState<'bug' | 'suggestion' | 'other'>('suggestion');
+  const [feedbackMessage, setFeedbackMessage] = useState('');
+  const [feedbackSubmitting, setFeedbackSubmitting] = useState(false);
+  const [feedbackStatus, setFeedbackStatus] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
     const wasOpen = wasOpenRef.current;
@@ -170,6 +179,8 @@ export function BlindSettingsModal({
     setBotEnabledDraft(botChatStatus.enabled);
     setError(null);
     setBotFeedback(null);
+    setFeedbackMessage('');
+    setFeedbackStatus(null);
   }, [
     open,
     table.smallBlind,
@@ -285,6 +296,26 @@ export function BlindSettingsModal({
     setBotFeedback({ tone: 'ok', text: '已清除本桌密钥并关闭陪练互动' });
   };
 
+  const handleFeedbackSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (feedbackSubmitting) return;
+    const message = feedbackMessage.trim();
+    if (message.length < 2) {
+      setFeedbackStatus({ tone: 'err', text: '请至少填写 2 个字符' });
+      return;
+    }
+    setFeedbackSubmitting(true);
+    setFeedbackStatus(null);
+    const result = await onSubmitFeedback({ category: feedbackCategory, message });
+    setFeedbackSubmitting(false);
+    if (!result.ok) {
+      setFeedbackStatus({ tone: 'err', text: result.error ?? '提交失败，请稍后重试' });
+      return;
+    }
+    setFeedbackMessage('');
+    setFeedbackStatus({ tone: 'ok', text: '感谢反馈，我们已经收到你的意见。' });
+  };
+
   return (
     <div
       role="dialog"
@@ -295,7 +326,7 @@ export function BlindSettingsModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg overflow-hidden rounded-xl border border-white/[0.11] bg-[#0C0F11] text-[#F3F1EC] shadow-[0_28px_72px_rgba(0,0,0,0.85)]"
+        className="max-h-[calc(var(--app-height,100dvh)*0.9)] w-full max-w-lg overflow-hidden rounded-xl border border-white/[0.11] bg-[#0C0F11] text-[#F3F1EC] shadow-[0_28px_72px_rgba(0,0,0,0.85)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Clean Editorial Header */}
@@ -313,6 +344,7 @@ export function BlindSettingsModal({
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
+
         </div>
 
         <label className="mx-6 mb-4 flex cursor-pointer items-center justify-between gap-3 text-sm text-[#D6DDD9]">
@@ -351,6 +383,22 @@ export function BlindSettingsModal({
           >
             陪练与声音
             {activeTab === 'companion' && (
+              <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[#D4A853]" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            data-testid="settings-tab-feedback"
+            onClick={() => setActiveTab('feedback')}
+            className={`relative pb-2.5 font-medium transition-colors ${
+              activeTab === 'feedback'
+                ? 'text-[#F0DFB3]'
+                : 'text-[#87928C] hover:text-[#D5DDD8]'
+            }`}
+          >
+            问题反馈
+            {activeTab === 'feedback' && (
               <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[#D4A853]" />
             )}
           </button>
@@ -866,6 +914,82 @@ export function BlindSettingsModal({
               </section>
             )}
           </div>
+        )}
+
+        {activeTab === 'feedback' && (
+          <form
+            data-testid="feedback-form"
+            onSubmit={handleFeedbackSubmit}
+            className="space-y-5 p-6"
+          >
+            <div>
+              <h3 className="text-sm font-medium text-[#F3F1EC]">告诉我们你的想法</h3>
+              <p className="mt-1.5 text-xs leading-5 text-[#87928C]">
+                可以反馈遇到的问题、功能建议或牌桌体验。提交时会附带当前牌桌信息，方便我们定位。
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="feedback-category" className="block text-[11px] text-[#8E9994]">
+                反馈类型
+              </label>
+              <select
+                id="feedback-category"
+                data-testid="feedback-category"
+                value={feedbackCategory}
+                onChange={(e) => setFeedbackCategory(e.target.value as typeof feedbackCategory)}
+                className="h-9 w-full rounded-md border border-white/[0.1] bg-[#07090A] px-3 text-xs text-[#F3F1EC] focus:border-[#D4A853]/65 focus:outline-none"
+              >
+                <option value="suggestion">功能建议</option>
+                <option value="bug">问题反馈</option>
+                <option value="other">其他意见</option>
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="feedback-message" className="block text-[11px] text-[#8E9994]">
+                具体内容
+              </label>
+              <textarea
+                id="feedback-message"
+                data-testid="feedback-message"
+                value={feedbackMessage}
+                onChange={(e) => setFeedbackMessage(e.target.value.slice(0, 2000))}
+                placeholder="请描述你遇到的问题或希望增加的功能…"
+                rows={6}
+                maxLength={2000}
+                className="w-full resize-y rounded-md border border-white/[0.1] bg-[#07090A] px-3 py-2.5 text-sm leading-6 text-[#F3F1EC] placeholder:text-[#5B6560] focus:border-[#D4A853]/65 focus:outline-none"
+              />
+              <div className="text-right text-[11px] text-[#66716C]">{feedbackMessage.length}/2000</div>
+            </div>
+
+            {feedbackStatus && (
+              <div
+                role="status"
+                className={`text-xs ${feedbackStatus.tone === 'ok' ? 'text-[#6EE7B7]' : 'text-[#FCA5A5]'}`}
+              >
+                {feedbackStatus.text}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-3 border-t border-white/[0.07] pt-4">
+              <button
+                type="button"
+                onClick={onClose}
+                className="h-9 px-3 text-xs text-[#9AA5A0] transition-colors hover:text-white"
+              >
+                关闭
+              </button>
+              <button
+                type="submit"
+                data-testid="submit-feedback-btn"
+                disabled={feedbackSubmitting || feedbackMessage.trim().length < 2}
+                className="h-9 rounded-md bg-[#D4A853] px-4 text-xs font-semibold text-[#0F1210] transition-colors hover:bg-[#E1B968] disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {feedbackSubmitting ? '提交中…' : '提交反馈'}
+              </button>
+            </div>
+          </form>
         )}
       </div>
     </div>

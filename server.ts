@@ -209,6 +209,10 @@ const personaAiLimiter = new SlidingWindowRateLimiter({
   maxRequests: 12,
   windowMs: 60 * 1000,
 });
+const feedbackLimiter = new SlidingWindowRateLimiter({
+  maxRequests: 5,
+  windowMs: 10 * 60 * 1000,
+});
 const wsMessageLimiter = new SlidingWindowRateLimiter({
   maxRequests: 45,
   windowMs: 10 * 1000,
@@ -1948,6 +1952,72 @@ async function startServer() {
     ctx.botChatEnabled = nextEnabled && Boolean(getEffectiveDeepSeekKey(ctx));
     broadcastBotChatStatus(ctx);
     res.json({ ok: true, status: getBotChatStatus(ctx) });
+  });
+
+  app.post("/api/rooms/:roomId/feedback", (req, res) => {
+    const ip = getClientIp(req);
+    const rate = feedbackLimiter.consume(ip);
+    if (!rate.allowed) {
+      runtimeMetrics.rateLimitRejections += 1;
+      res.status(429).json({
+        ok: false,
+        error: `提交过于频繁，请 ${rate.retryAfterSec} 秒后再试`,
+      });
+      return;
+    }
+
+    const id = normalizeRoomId(req.params.roomId);
+    const ctx = rooms.get(id);
+    if (!ctx) {
+      res.status(404).json({ ok: false, error: "牌桌不存在或已关闭" });
+      return;
+    }
+
+    const requesterId =
+      typeof req.headers["x-player-id"] === "string"
+        ? req.headers["x-player-id"].trim().slice(0, 48)
+        : "";
+    const requesterSecret =
+      typeof req.headers["x-seat-secret"] === "string"
+        ? req.headers["x-seat-secret"].trim().slice(0, 64)
+        : "";
+    const player = requesterId
+      ? ctx.state.players.find((p) => p.id === requesterId && !p.isBot)
+      : null;
+    const storedSecret = requesterId
+      ? ctx.seatSecrets.get(requesterId) ?? null
+      : null;
+    if (!player || !storedSecret || !secretsMatch(storedSecret, requesterSecret)) {
+      res.status(403).json({ ok: false, error: "请先入座后再提交反馈" });
+      return;
+    }
+
+    const body = (req.body ?? {}) as { category?: unknown; message?: unknown };
+    const category = typeof body.category === "string" ? body.category.trim() : "";
+    const message = typeof body.message === "string" ? body.message.trim() : "";
+    const allowedCategories = new Set(["bug", "suggestion", "other"]);
+    if (!allowedCategories.has(category)) {
+      res.status(400).json({ ok: false, error: "请选择有效的反馈类型" });
+      return;
+    }
+    if (message.length < 2 || message.length > 2000) {
+      res.status(400).json({ ok: false, error: "反馈内容需为 2–2000 个字符" });
+      return;
+    }
+
+    try {
+      sharedDb.recordFeedback({
+        roomId: id,
+        playerId: requesterId,
+        playerName: player.name.slice(0, 80),
+        category,
+        message,
+      });
+      res.json({ ok: true });
+    } catch (err) {
+      console.error("[feedback] failed to persist feedback", err);
+      res.status(500).json({ ok: false, error: "反馈暂时无法保存，请稍后重试" });
+    }
   });
 
   app.use(

@@ -106,6 +106,10 @@ interface PokerTableProps {
   onConfigureBotChat: (
     params: BotChatConfigRequest
   ) => Promise<{ ok: boolean; error?: string; status?: BotChatStatus }>;
+  onSubmitFeedback: (params: {
+    category: 'bug' | 'suggestion' | 'other';
+    message: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
 }
 
 const CHAT_PREFERENCE_KEY = 'velvet-holdem.table-chat-enabled';
@@ -163,6 +167,7 @@ export function PokerTable({
   onAction,
   onSendChat,
   onConfigureBotChat,
+  onSubmitFeedback,
 }: PokerTableProps) {
   const [now, setNow] = useState(() => performance.now());
   const [chatNow, setChatNow] = useState(() => Date.now());
@@ -1467,6 +1472,7 @@ export function PokerTable({
         onSave={onUpdateBlindSettings}
         onToggleBotAutoReveal={onToggleBotAutoReveal}
         onConfigureBotChat={onConfigureBotChat}
+        onSubmitFeedback={onSubmitFeedback}
         onClose={() => setBlindModalOpen(false)}
       />
 
