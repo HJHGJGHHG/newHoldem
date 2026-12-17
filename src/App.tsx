@@ -1,8 +1,9 @@
+import { mergeHistory } from "./shared/tableSync";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AchievementUnlockBanner } from "./components/AchievementUnlockBanner";
 import { EmailOtpModal } from "./components/EmailOtpModal";
 import { HandRankingsModal } from "./components/HandRankingsModal";
-import type { SessionReviewFetchResult } from "./components/HandReviewModal";
+import type { HandReviewFetchResult, SessionReviewFetchResult } from "./components/HandReviewModal";
 import {
   PersonalCenterModal,
   type PersonalCenterTab,
@@ -267,7 +268,7 @@ export default function App() {
   const sendWs = useCallback((msg: ClientWsMessage) => {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(msg));
+      ws.send(JSON.stringify(msg.type === "join_room" ? { ...msg, historyDelta: true } : msg));
     }
   }, []);
 
@@ -367,6 +368,7 @@ export default function App() {
           ws.send(
             JSON.stringify({
               type: "join_room",
+              historyDelta: true,
               roomId: joinedRoomRef.current.roomId,
               playerId,
               seatSecret,
@@ -382,6 +384,7 @@ export default function App() {
         }
       };
 
+      let receivedTable: ClientTableView | null = null;
       ws.onmessage = (event) => {
         if (wsRef.current !== ws) return;
         // Any server frame (including explicit pong) confirms socket liveness
@@ -399,15 +402,28 @@ export default function App() {
           setRooms(msg.rooms);
         } else if (msg.type === "leaderboard_update") {
           setLeaderboard(msg.entries);
-        } else if (msg.type === "table_state") {
+        } else if (msg.type === "table_state" || msg.type === "table_state_delta") {
           // Convert server deadlines to this browser's monotonic clock on receipt.
           const offset = performance.now() - (msg.serverTime ?? Date.now());
           const { turnDeadline, nextHandAt } = msg.state;
-          setTable({
-            ...msg.state,
-            turnDeadline: turnDeadline === null ? null : turnDeadline + offset,
-            nextHandAt: nextHandAt === null ? null : nextHandAt + offset,
-          });
+          try {
+            receivedTable = {
+              ...msg.state,
+              analytics: msg.type === "table_state" ? msg.state.analytics : {
+                ...msg.state.analytics,
+                handHistory: mergeHistory(
+                  receivedTable?.roomId === msg.state.roomId ? receivedTable.analytics.handHistory : [],
+                  msg.history,
+                ),
+              },
+              turnDeadline: turnDeadline === null ? null : turnDeadline + offset,
+              nextHandAt: nextHandAt === null ? null : nextHandAt + offset,
+            };
+            setTable(receivedTable);
+          } catch {
+            teardownZombieSocket(ws, "History synchronization failed");
+            return;
+          }
           setScreen("playing");
           setErrorMsg(null);
         } else if (msg.type === "chat_history") {
@@ -1044,13 +1060,14 @@ export default function App() {
               playerId,
               seatSecret,
               bookmarkedHandNumbers,
+              summaryOnly: true,
             }),
           },
         );
         const data = (await res
           .json()
           .catch(() => ({}))) as SessionReviewFetchResult;
-        if (!res.ok || !data.ok || !data.summary || !data.reportsByHand) {
+        if (!res.ok || !data.ok || !data.summary) {
           return { ok: false, error: data.error ?? "生成整场复盘失败" };
         }
         return data;
@@ -1059,6 +1076,24 @@ export default function App() {
       }
     },
     [table?.roomId, playerId, seatSecret],
+  );
+
+  const handleFetchHandReview = useCallback(
+    async (handNumber: number): Promise<HandReviewFetchResult> => {
+      const targetRoomId = table?.roomId ?? joinedRoomRef.current?.roomId;
+      if (!targetRoomId) return { ok: false, error: "当前未加入牌桌" };
+      try {
+        const res = await fetch(getApiUrl(`/api/rooms/${encodeURIComponent(targetRoomId)}/hand-review`), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Player-Id": playerId, "X-Seat-Secret": seatSecret },
+          body: JSON.stringify({ playerId, seatSecret, handNumber }),
+        });
+        const data = (await res.json().catch(() => ({}))) as HandReviewFetchResult;
+        return res.ok && data.ok ? data : { ok: false, error: data.error ?? "生成单局复盘失败" };
+      } catch {
+        return { ok: false, error: "无法连接服务器，请稍后重试" };
+      }
+    }, [table?.roomId, playerId, seatSecret],
   );
 
   const handleAction = useCallback(
@@ -1284,6 +1319,7 @@ export default function App() {
             onOpenAchievements={() => handleOpenPersonalCenter("achievements")}
             onOpenPersonalInsights={() => handleOpenPersonalCenter("insights")}
             onFetchSessionReview={handleFetchSessionReview}
+            onFetchHandReview={handleFetchHandReview}
             onLeaveRoom={handleLeaveRoom}
             onStartHand={() => sendWs({ type: "start_hand" })}
             onRevealCards={handleRevealCards}

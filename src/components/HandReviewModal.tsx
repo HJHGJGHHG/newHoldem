@@ -2,7 +2,7 @@ import { englishActionLabel } from '../shared/actionLabels';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Bookmark, Loader2, LogOut, X } from 'lucide-react';
 import {
-  buildSessionReviewSummary,
+  updateSessionBookmarks,
   type SessionKeyHandItem,
   type SessionReviewSummary,
 } from '../shared/sessionReview';
@@ -38,6 +38,7 @@ interface HandReviewModalProps {
   bookmarkedHands?: number[];
   onToggleBookmark?: (handNumber: number) => void;
   onFetchSessionReview: (bookmarkedHandNumbers: number[]) => Promise<SessionReviewFetchResult>;
+  onFetchHandReview: (handNumber: number) => Promise<HandReviewFetchResult>;
   onOpenPersonalInsights?: () => void;
   onConfirmLeave?: () => void;
   onClose: () => void;
@@ -77,11 +78,14 @@ export function HandReviewModal({
   bookmarkedHands = [],
   onToggleBookmark,
   onFetchSessionReview,
+  onFetchHandReview,
   onOpenPersonalInsights,
   onConfirmLeave,
   onClose,
 }: HandReviewModalProps) {
   const [loading, setLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [detailAttempt, setDetailAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [baseSummary, setBaseSummary] = useState<SessionReviewSummary | null>(null);
   const [reportsByHand, setReportsByHand] = useState<Record<number, HandReviewReport>>({});
@@ -99,6 +103,9 @@ export function HandReviewModal({
     if (!open) return;
     let cancelled = false;
     setLoading(true);
+    setBaseSummary(null);
+    setReportsByHand({});
+    setSelectedHandNumber(null);
     setError(null);
     setHandListMode('all');
     setStreetFilter('all');
@@ -108,25 +115,39 @@ export function HandReviewModal({
     void onFetchSessionReview(bookmarkedRef.current).then((res) => {
       if (cancelled) return;
       setLoading(false);
-      if (!res.ok || !res.summary || !res.reportsByHand) {
+      if (!res.ok || !res.summary) {
         setError(res.error ?? '暂无法加载本场复盘记录');
         setBaseSummary(null);
         setReportsByHand({});
         return;
       }
       setBaseSummary(res.summary);
-      setReportsByHand(res.reportsByHand);
+      setReportsByHand(res.reportsByHand ?? {});
       const targetHand =
-        initialHandNumber && res.reportsByHand[initialHandNumber]
+        initialHandNumber && res.summary.allHands.some((hand) => hand.handNumber === initialHandNumber)
           ? initialHandNumber
           : res.summary.defaultSelectedHandNumber;
       setSelectedHandNumber(targetHand);
+    }).catch(() => {
+      if (!cancelled) { setLoading(false); setError('无法连接服务器，请稍后重试'); }
     });
 
     return () => {
       cancelled = true;
     };
   }, [open, initialHandNumber, onFetchSessionReview]);
+
+  useEffect(() => {
+    if (!open || !baseSummary || selectedHandNumber === null || reportsByHand[selectedHandNumber]) return;
+    let cancelled = false;
+    setDetailError(null);
+    void onFetchHandReview(selectedHandNumber).then((res) => {
+      if (cancelled) return;
+      if (res.ok && res.report) setReportsByHand((prev) => ({ ...prev, [res.report!.handNumber]: res.report! }));
+      else setDetailError(res.error ?? '暂无法加载该局详情');
+    }).catch(() => { if (!cancelled) setDetailError('无法连接服务器，请稍后重试'); });
+    return () => { cancelled = true; };
+  }, [open, baseSummary, selectedHandNumber, reportsByHand, onFetchHandReview, detailAttempt]);
 
   useEffect(() => {
     if (!open) return;
@@ -140,25 +161,13 @@ export function HandReviewModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  // Live-recompute summary when user toggles bookmarks inside the modal (0ms latency)
-  const summary = useMemo<SessionReviewSummary | null>(() => {
-    if (!baseSummary) return null;
-    const allReports = Object.values(reportsByHand);
-    if (allReports.length === 0) return baseSummary;
-    return buildSessionReviewSummary({
-      reports: allReports,
-      bookmarkedHandNumbers: bookmarkedHands,
-      vpipPct: baseSummary.vpipPct,
-      pfrPct: baseSummary.pfrPct,
-    });
-  }, [baseSummary, reportsByHand, bookmarkedHands]);
+  const summary = useMemo(() => baseSummary
+    ? updateSessionBookmarks(baseSummary, bookmarkedHands) : null,
+    [baseSummary, bookmarkedHands]);
 
   if (!open) return null;
 
-  const activeHandNumber =
-    selectedHandNumber !== null && reportsByHand[selectedHandNumber]
-      ? selectedHandNumber
-      : summary?.defaultSelectedHandNumber ?? null;
+  const activeHandNumber = selectedHandNumber ?? summary?.defaultSelectedHandNumber ?? null;
   const report: HandReviewReport | null =
     activeHandNumber !== null ? reportsByHand[activeHandNumber] ?? null : null;
 
@@ -500,6 +509,14 @@ export function HandReviewModal({
               </section>
 
               {/* Section 4: Selected Hand Detailed Evidence Replay (Unboxed Editorial Flow) */}
+              {activeHandNumber !== null && !report && (
+                <div ref={detailAnchorRef} className="flex items-center justify-center gap-2 border-y border-white/[0.08] py-10 text-xs text-[#9AA5A0]">
+                  {detailError ? <>
+                    <span role="alert">{detailError}</span>
+                    <button type="button" className="text-[#D4A853] underline" onClick={() => setDetailAttempt(n => n + 1)}>重试</button>
+                  </> : <><Loader2 className="h-4 w-4 animate-spin text-[#D4A853]" aria-hidden="true" /> 正在加载第 {activeHandNumber} 局详情…</>}
+                </div>
+              )}
               {report && (
                 <div ref={detailAnchorRef} className="space-y-6 pt-2">
                   {/* Hand Summary Header */}

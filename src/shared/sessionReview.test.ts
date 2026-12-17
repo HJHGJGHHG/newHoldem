@@ -241,3 +241,17 @@ test('buildSessionReviewSummary pins latest hand as default and exposes opponent
   assert.equal(summary.allHands[0].handNumber, 2);
   assert.equal(summary.allHands[0].opponentPositions, 'vs BB');
 });
+
+test('bookmark updates from summary alone match full report rebuilds', async () => {
+  const { updateSessionBookmarks } = await import('./sessionReview');
+  const reports = Array.from({ length: 12 }, (_, index) => makeMockReport({
+    handNumber: index + 1, netChips: index % 2 ? index * 25 : -index * 30,
+    pot: 100 + index * 50,
+    verdicts: [{ street: 'flop', verdict: index % 3 ? 'optimal' : 'mistake' }],
+  }));
+  let summary = buildSessionReviewSummary({ reports, bookmarkedHandNumbers: [2, 6] });
+  for (const bookmarks of [[1, 4, 10, 999], [], [2, 6, 12]]) {
+    summary = updateSessionBookmarks(summary, bookmarks);
+    assert.deepEqual(summary, buildSessionReviewSummary({ reports, bookmarkedHandNumbers: bookmarks }));
+  }
+});

@@ -52,7 +52,7 @@ import type { AvatarImpactEvent, ImpactBubbleKind } from '../utils/avatarImpactF
 import { ActionDock } from './ActionDock';
 import { BlindSettingsModal, type BotChatConfigRequest } from './BlindSettingsModal';
 import { ChipStackVisual2D } from './ChipStack2D';
-import { type SessionReviewFetchResult, HandReviewModal } from './HandReviewModal';
+import { type HandReviewFetchResult, type SessionReviewFetchResult, HandReviewModal } from './HandReviewModal';
 import { PlayerProfileModal } from './PlayerProfileModal';
 import { PlayingCard } from './PlayingCard';
 import type { CameraPreset } from './PokerScene3D';
@@ -86,6 +86,7 @@ interface PokerTableProps {
   onOpenAchievements: () => void;
   onOpenPersonalInsights: () => void;
   onFetchSessionReview: (bookmarkedHandNumbers: number[]) => Promise<SessionReviewFetchResult>;
+  onFetchHandReview: (handNumber: number) => Promise<HandReviewFetchResult>;
   onLeaveRoom: () => void;
   onStartHand: () => void;
   onRevealCards: () => void;
@@ -153,6 +154,7 @@ export function PokerTable({
   onOpenAchievements,
   onOpenPersonalInsights,
   onFetchSessionReview,
+  onFetchHandReview,
   onLeaveRoom,
   onStartHand,
   onRevealCards,
@@ -935,11 +937,11 @@ export function PokerTable({
               <section
                 data-testid="hand-overview-panel"
                 aria-label="本局状态"
-                className="pointer-events-auto relative z-30 inline-flex items-center gap-3 sm:gap-4 rounded-full border border-white/[0.08] bg-[#0A0C0E]/82 backdrop-blur-md px-4 py-1 text-xs shadow-[0_6px_20px_rgba(0,0,0,0.45)]"
+                className="pointer-events-auto relative z-30 inline-flex items-baseline gap-3 sm:gap-4 rounded-full border border-white/[0.08] bg-[#0A0C0E]/82 backdrop-blur-md px-4 py-1 text-xs shadow-[0_6px_20px_rgba(0,0,0,0.45)]"
               >
                 {overview.isActiveHand && overview.currentStreetBets > 0 ? (
-                  <div className="flex items-center gap-2 sm:gap-2.5">
-                    <div className="flex items-center gap-1">
+                  <div className="flex items-baseline gap-2 sm:gap-2.5">
+                    <div className="flex items-baseline gap-1">
                       <span className="whitespace-nowrap text-xs font-medium leading-none text-[#ACB8B1]">上街底池</span>
                       <span
                         data-testid="previous-street-pot"
@@ -949,7 +951,7 @@ export function PokerTable({
                       </span>
                     </div>
                     <span aria-hidden="true" className="text-white/15">·</span>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-baseline gap-1">
                       <span className="text-[11px] leading-none text-[#85908B]">总底池</span>
                       <span
                         data-testid="pot-amount"
@@ -966,7 +968,7 @@ export function PokerTable({
                     </span>
                   </div>
                 ) : (
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-baseline gap-1.5">
                     <span className="text-[11px] leading-none text-[#85908B]">底池</span>
                     <span
                       data-testid="pot-amount"
@@ -1432,13 +1434,13 @@ export function PokerTable({
         />
       )}
 
-      <TableAnalyticsDrawer
+      {analyticsOpen && <TableAnalyticsDrawer
         open={analyticsOpen}
         table={table}
         myPlayerId={myPlayerId}
         requestedTab={requestedAnalyticsTab}
         onClose={() => setAnalyticsOpen(false)}
-      />
+      />}
 
       {preflopOpen && (
         <PreflopQuickReference currentPosition={seatPositionMap.get(myPlayerId)}
@@ -1577,17 +1579,18 @@ export function PokerTable({
         </div>
       )}
 
-      <HandReviewModal
+      {handReviewOpen && <HandReviewModal
         open={handReviewOpen}
         roomId={table.roomId}
         mode={handReviewMode}
         bookmarkedHands={bookmarkedHands}
         onToggleBookmark={handleToggleBookmarkHand}
         onFetchSessionReview={onFetchSessionReview}
+        onFetchHandReview={onFetchHandReview}
         onOpenPersonalInsights={onOpenPersonalInsights}
         onConfirmLeave={onLeaveRoom}
         onClose={() => setHandReviewOpen(false)}
-      />
+      />}
 
       {(() => {
         const inspectedPlayer = inspectedPlayerId

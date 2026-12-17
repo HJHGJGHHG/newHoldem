@@ -1,3 +1,4 @@
+import type { HistoryPatch, LiveTableView } from './tableSync';
 import type { ActionDetails } from './actionLabels';
 import type {
   AchievementDatesMap,
@@ -492,6 +493,7 @@ export interface PlayerNudgeEvent {
 export type ClientWsMessage =
     | {
         type: 'join_room';
+        historyDelta?: boolean;
         roomId: string;
         playerId: string;
         playerName: string;
@@ -541,6 +543,7 @@ export type ClientWsMessage =
   | { type: 'ping' };
 
 export type ServerWsMessage =
+  | { type: 'table_state_delta'; serverTime: number; state: LiveTableView; history?: HistoryPatch }
   | { type: 'table_state'; serverTime: number; state: ClientTableView }
   | { type: 'leaderboard_update'; entries: LeaderboardEntry[] }
   | { type: 'rooms_update'; rooms: RoomSummary[] }

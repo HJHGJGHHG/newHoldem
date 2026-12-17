@@ -455,3 +455,34 @@ export function buildSessionReviewSummary(
     defaultSelectedHandNumber: allHands[0]?.handNumber ?? keyHands[0]?.handNumber ?? null,
   };
 }
+
+/** Update bookmarks using the complete summary, even when only one detail report is loaded. */
+export function updateSessionBookmarks(summary: SessionReviewSummary, bookmarks: number[]): SessionReviewSummary {
+  const selected = new Set(bookmarks);
+  const allHands = summary.allHands.map(hand => {
+    const reasons: SessionKeyHandReason[] = hand.reasons.filter(reason => reason !== 'bookmarked');
+    const isBookmarked = selected.has(hand.handNumber);
+    if (isBookmarked) reasons.unshift('bookmarked');
+    return { ...hand, isBookmarked, reasons, reasonLabels: reasons.map(reason => KEY_HAND_REASON_LABELS[reason]) };
+  });
+  const chronological = [...allHands].reverse();
+  const mistakes = chronological.filter(h => h.reasons.includes('biggest_mistake')).sort((a, b) =>
+    (b.mistakeCount * 10 + b.inaccuracyCount * 3 + Math.max(0, -b.netBB) * .5)
+    - (a.mistakeCount * 10 + a.inaccuracyCount * 3 + Math.max(0, -a.netBB) * .5) || b.pot - a.pot);
+  const automatic = [...mistakes];
+  for (const reason of ['biggest_pot', 'biggest_win', 'biggest_loss'] as const) {
+    const hand = chronological.find(h => h.reasons.includes(reason));
+    if (hand && !automatic.includes(hand)) automatic.push(hand);
+  }
+  const keyHands = allHands.filter(h => h.isBookmarked);
+  let added = 0;
+  for (const hand of automatic) {
+    if (!keyHands.includes(hand) && added < 5) { keyHands.push(hand); added++; }
+  }
+  if (!keyHands.length && allHands.length) keyHands.push(allHands[0]);
+  return {
+    ...summary, allHands, keyHands,
+    bookmarkedCount: allHands.filter(h => h.isBookmarked).length,
+    pnlSeries: summary.pnlSeries.map(point => ({ ...point, isBookmarked: selected.has(point.handNumber) })),
+  };
+}

@@ -9,8 +9,7 @@ services:
     container_name: velvet-holdem
     restart: unless-stopped
     stop_grace_period: 15s
-    ports:
-      - "${PORT:-3000}:3000"
+    network_mode: host
     environment:
       NODE_ENV: production
       PORT: 3000

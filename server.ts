@@ -1,3 +1,6 @@
+import { HandReviewCache } from "./server/handReviewCache";
+import { HistoryDeltaEncoder } from "./src/shared/tableSync";
+import { sendSocketJson } from "./server/socketSend";
 import "dotenv/config";
 import crypto from "crypto";
 import express from "express";
@@ -168,7 +171,17 @@ interface RoomContext {
   opponentProfiler: SessionOpponentProfiler;
 }
 
+const reviewCaches = new WeakMap<RoomContext, HandReviewCache>();
+function getReviewCache(ctx: RoomContext): HandReviewCache {
+  let cache = reviewCaches.get(ctx);
+  if (!cache) { cache = new HandReviewCache(); reviewCaches.set(ctx, cache); }
+  return cache;
+}
+
 interface ClientSession {
+  historyDelta?: boolean;
+  historyFingerprint?: string;
+  historyEncoder?: HistoryDeltaEncoder;
   ws: WebSocket;
   isAlive: boolean;
   roomId: string | null;
@@ -511,9 +524,7 @@ function deleteRoomById(roomId: string): { ok: boolean; error?: string } {
 }
 
 function sendJson(ws: WebSocket, payload: ServerWsMessage): void {
-  if (ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify(payload));
-  }
+  sendSocketJson(ws, payload);
 }
 
 function toRoomSummary(ctx: RoomContext): RoomSummary {
@@ -1114,14 +1125,28 @@ function broadcastRoomState(ctx: RoomContext): void {
     }
   }
 
+  // Compare once per broadcast, including in-place card reveals and identity rebinding.
+  const historyFingerprint = crypto.createHash("sha256")
+    .update(JSON.stringify(state.handHistory)).digest("hex");
   for (const session of sessions.values()) {
-    if (session.roomId === ctx.state.roomId && session.playerId) {
+    if (session.roomId !== state.roomId || !session.playerId) continue;
+    if (!session.historyDelta) {
       sendJson(session.ws, {
-        type: "table_state",
-        serverTime: Date.now(),
-        state: sanitizeTableForPlayer(ctx.state, session.playerId),
+        type: "table_state", serverTime: Date.now(),
+        state: sanitizeTableForPlayer(state, session.playerId),
       });
+      continue;
     }
+    const historyChanged = session.historyFingerprint !== historyFingerprint;
+    const view = sanitizeTableForPlayer(state, session.playerId, historyChanged);
+    const { handHistory, ...analytics } = view.analytics;
+    session.historyEncoder ??= new HistoryDeltaEncoder();
+    sendJson(session.ws, {
+      type: "table_state_delta", serverTime: Date.now(),
+      state: { ...view, analytics },
+      ...(historyChanged ? { history: session.historyEncoder.encode(handHistory) } : {}),
+    });
+    session.historyFingerprint = historyFingerprint;
   }
 
   scheduleAllInStepIfNeeded(ctx);
@@ -1622,7 +1647,7 @@ async function startServer() {
       }),
     };
 
-    const report = generateHandReview({
+    const report = getReviewCache(ctx).get({
       record: safeRecord,
       heroId: playerId,
       startingChips: ctx.state.startingChips,
@@ -1639,7 +1664,8 @@ async function startServer() {
     res.json({ ok: true, report, availableHandNumbers });
   });
 
-  app.post("/api/rooms/:roomId/session-review", (req, res) => {
+  app.post("/api/rooms/:roomId/session-review", async (req, res, next) => {
+    try {
     const id = normalizeRoomId(req.params.roomId);
     const ctx = rooms.get(id);
     if (!ctx) {
@@ -1651,6 +1677,7 @@ async function startServer() {
       playerId?: unknown;
       seatSecret?: unknown;
       bookmarkedHandNumbers?: unknown;
+      summaryOnly?: unknown;
     };
     const headerPlayerId =
       typeof req.headers["x-player-id"] === "string"
@@ -1708,7 +1735,10 @@ async function startServer() {
       NonNullable<ReturnType<typeof generateHandReview>>
     > = {};
 
-    for (const record of heroHands) {
+    let processedHands = 0;
+    for (const record of structuredClone(heroHands)) {
+      if (++processedHands % 4 === 0) await new Promise<void>(resolve => setImmediate(resolve));
+      if (res.destroyed) return;
       const safeRecord = {
         ...record,
         players: record.players.map((pl) => {
@@ -1725,7 +1755,7 @@ async function startServer() {
         }),
       };
 
-      const report = generateHandReview({
+      const report = getReviewCache(ctx).get({
         record: safeRecord,
         heroId: playerId,
         startingChips: ctx.state.startingChips,
@@ -1764,7 +1794,9 @@ async function startServer() {
       pfrPct,
     });
 
-    res.json({ ok: true, summary, reportsByHand });
+    const summaryOnly = body.summaryOnly === true;
+    res.json({ ok: true, summary, ...(summaryOnly ? {} : { reportsByHand }) });
+    } catch (error) { next(error); }
   });
 
   app.post("/api/rooms", (req, res) => {
@@ -2517,6 +2549,9 @@ async function startServer() {
 
           session.roomId = targetRoomId;
           session.playerId = cleanId;
+          session.historyDelta = msg.historyDelta === true;
+          session.historyFingerprint = undefined;
+          session.historyEncoder = new HistoryDeltaEncoder();
           broadcastRoomState(ctx);
           sendJson(ws, {
             type: "chat_history",

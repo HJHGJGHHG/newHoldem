@@ -140,7 +140,7 @@ export function ActionDock({
             <span
               data-testid="action-dock-hand-evaluation"
               title={handEvaluationName}
-              className="numeric-value min-w-0 truncate font-medium text-[#E8CF96]"
+              className="min-w-0 truncate font-medium text-[#E8CF96]"
             >
               {handEvaluationName}
             </span>
@@ -160,7 +160,7 @@ export function ActionDock({
                   type="button"
                   disabled={disabled}
                   onClick={() => setRaiseAmount(preset.amount)}
-                  className={`touch-manipulation inline-flex items-center gap-1 rounded border px-1.5 py-1 text-[11px] font-medium leading-none transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed ${
+                  className={`touch-manipulation inline-flex items-baseline gap-1 rounded border px-1.5 py-1 text-[11px] font-medium leading-none transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed ${
                     preset.accent
                       ? isSelected
                         ? 'border-[#D4A853] bg-[#362C19] font-semibold text-[#FAF0D7]'

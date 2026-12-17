@@ -1672,7 +1672,7 @@ export function computeSidePots(state: TableState): SidePotInfo[] {
 /**
  * Produces a player-specific view where opponents' hole cards remain hidden until showdown/all-in runout/reveal.
  */
-export function sanitizeTableForPlayer(state: TableState, viewerId: string): ClientTableView {
+export function sanitizeTableForPlayer(state: TableState, viewerId: string, includeHistory = true): ClientTableView {
   const showAllContenders =
     (state.phase === 'showdown' || state.allInRunout) && countNonFoldedPlayers(state) >= 2;
 
@@ -1731,7 +1731,7 @@ export function sanitizeTableForPlayer(state: TableState, viewerId: string): Cli
       !alreadyPublicContender
   );
 
-  const sanitizedHistory: HandReplayRecord[] = state.handHistory.map((h) => ({
+  const sanitizedHistory: HandReplayRecord[] = (includeHistory ? state.handHistory : []).map((h) => ({
     ...h,
     players: h.players.map((sp) => ({
       ...sp,
