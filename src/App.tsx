@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AchievementUnlockBanner } from "./components/AchievementUnlockBanner";
 import { EmailOtpModal } from "./components/EmailOtpModal";
 import { HandRankingsModal } from "./components/HandRankingsModal";
@@ -7,7 +7,7 @@ import {
   PersonalCenterModal,
   type PersonalCenterTab,
 } from "./components/PersonalCenterModal";
-import { type CameraPreset, PokerScene3D } from "./components/PokerScene3D";
+import type { CameraPreset } from "./components/PokerScene3D";
 import { PokerTable } from "./components/PokerTable";
 import { TitleScreen } from "./components/TitleScreen";
 import { type AccountProfile, useAuth } from "./context/AuthContext";
@@ -34,6 +34,12 @@ import type {
 } from "./shared/types";
 import type { BotChatConfigRequest } from "./components/TableChatPanel";
 import { type ChipActionKind, soundFx } from "./utils/soundFx";
+
+const PokerScene3D = lazy(() =>
+  import("./components/PokerScene3D").then(({ PokerScene3D: Scene }) => ({
+    default: Scene,
+  })),
+);
 
 const SERVER_BASE_URL = (
   (import.meta.env.VITE_SERVER_URL as string | undefined) ?? ""
@@ -1233,14 +1239,16 @@ export default function App() {
       {/* Desktop (>=768px) Three.js 3D Poker Table; falls back cleanly to 2D if WebGL is unavailable */}
       {use3D && (
         <div className={`fixed inset-0 z-0 ${analyticsOpen && !isLobby ? "md:right-[410px]" : ""}`}>
-          <PokerScene3D
-            table={table}
-            myPlayerId={playerId}
-            cameraPreset={cameraPreset}
-            ambientOnly={isLobby}
-            nudgePulse={nudgePulse}
-            onWebGlUnavailable={() => setWebglFailed(true)}
-          />
+          <Suspense fallback={null}>
+            <PokerScene3D
+              table={table}
+              myPlayerId={playerId}
+              cameraPreset={cameraPreset}
+              ambientOnly={isLobby}
+              nudgePulse={nudgePulse}
+              onWebGlUnavailable={() => setWebglFailed(true)}
+            />
+          </Suspense>
         </div>
       )}
 

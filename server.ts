@@ -5,6 +5,7 @@ import fs from "fs";
 import http from "http";
 import path from "path";
 import { fileURLToPath } from "url";
+import { statSync } from "fs";
 import { WebSocket, WebSocketServer } from "ws";
 import { EmailAuthStore } from "./server/authStore";
 import { chooseBotAction } from "./server/botAi";
@@ -2044,7 +2045,46 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = resolveDistDir();
-    app.use(express.static(distDir, { maxAge: "1h", index: false }));
+    app.use((req, res, next) => {
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        next();
+        return;
+      }
+      const requested = req.path === "/" ? "/index.html" : req.path;
+      if (!/^\/assets\/[^/]+\.(?:js|css)$/.test(requested) && requested !== "/index.html") {
+        next();
+        return;
+      }
+      const original = path.resolve(distDir, `.${requested}`);
+      if (!original.startsWith(`${path.resolve(distDir)}${path.sep}`) || !fs.existsSync(original)) {
+        next();
+        return;
+      }
+      const acceptEncoding = String(req.headers["accept-encoding"] ?? "");
+      const candidate = acceptEncoding.includes("br")
+        ? `${original}.br`
+        : acceptEncoding.includes("gzip")
+          ? `${original}.gz`
+          : null;
+      if (!candidate || !fs.existsSync(candidate)) {
+        next();
+        return;
+      }
+      res.setHeader("Content-Encoding", candidate.endsWith(".br") ? "br" : "gzip");
+      res.setHeader("Vary", "Accept-Encoding");
+      res.setHeader(
+        "Content-Type",
+        requested === "/index.html"
+          ? "text/html; charset=UTF-8"
+          : requested.endsWith(".css")
+            ? "text/css; charset=UTF-8"
+            : "application/javascript; charset=UTF-8",
+      );
+      res.setHeader("Content-Length", statSync(candidate).size);
+      res.setHeader("Cache-Control", requested.startsWith("/assets/") ? "public, max-age=604800, immutable" : "no-cache");
+      res.sendFile(candidate);
+    });
+    app.use(express.static(distDir, { maxAge: "7d", immutable: true, index: false }));
     app.get("*", (_req, res) => {
       res.sendFile(path.join(distDir, "index.html"));
     });
