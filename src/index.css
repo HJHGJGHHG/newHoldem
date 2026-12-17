@@ -25,6 +25,17 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Keep amounts visually stable beside proportional labels at every UI scale. */
+.numeric-value {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  line-height: 1;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
 /* Precision brushed-brass range slider */
 input[type='range'].poker-slider {
   -webkit-appearance: none;

@@ -938,39 +938,39 @@ export function PokerTable({
                 className="pointer-events-auto relative z-30 inline-flex items-center gap-3 sm:gap-4 rounded-full border border-white/[0.08] bg-[#0A0C0E]/82 backdrop-blur-md px-4 py-1 text-xs shadow-[0_6px_20px_rgba(0,0,0,0.45)]"
               >
                 {overview.isActiveHand && overview.currentStreetBets > 0 ? (
-                  <div className="flex items-baseline gap-2 sm:gap-2.5">
-                    <div className="flex items-baseline gap-1">
-                      <span className="whitespace-nowrap text-xs font-medium text-[#ACB8B1]">上街底池</span>
+                  <div className="flex items-center gap-2 sm:gap-2.5">
+                    <div className="flex items-center gap-1">
+                      <span className="whitespace-nowrap text-xs font-medium leading-none text-[#ACB8B1]">上街底池</span>
                       <span
                         data-testid="previous-street-pot"
-                        className="font-mono-num text-xs sm:text-sm font-semibold text-[#C8D3CD]"
+                        className="numeric-value text-xs sm:text-sm font-semibold text-[#C8D3CD]"
                       >
                         {overview.previousStreetPot.toLocaleString()}
                       </span>
                     </div>
                     <span aria-hidden="true" className="text-white/15">·</span>
-                    <div className="flex items-baseline gap-1">
-                      <span className="text-[11px] text-[#85908B]">总底池</span>
+                    <div className="flex items-center gap-1">
+                      <span className="text-[11px] leading-none text-[#85908B]">总底池</span>
                       <span
                         data-testid="pot-amount"
-                        className="font-mono-num text-sm font-bold text-[#ECCF8E]"
+                        className="numeric-value text-sm font-bold text-[#ECCF8E]"
                       >
                         {overview.pot.toLocaleString()}
                       </span>
                     </div>
                     <span
                       data-testid="current-street-bets"
-                      className="hidden whitespace-nowrap sm:inline text-xs font-medium text-[#8CC9AA]"
+                      className="hidden whitespace-nowrap sm:inline text-xs font-medium leading-none text-[#8CC9AA]"
                     >
-                      本街 <span className="font-mono-num">+{overview.currentStreetBets.toLocaleString()}</span>
+                      本街 <span className="numeric-value ml-0.5">+{overview.currentStreetBets.toLocaleString()}</span>
                     </span>
                   </div>
                 ) : (
-                  <div className="flex items-baseline gap-1.5">
-                    <span className="text-[11px] text-[#85908B]">底池</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] leading-none text-[#85908B]">底池</span>
                     <span
                       data-testid="pot-amount"
-                      className="font-mono-num text-sm font-bold text-[#ECCF8E]"
+                      className="numeric-value text-sm font-bold text-[#ECCF8E]"
                     >
                       {overview.pot.toLocaleString()}
                     </span>
@@ -1093,14 +1093,14 @@ export function PokerTable({
                     {(() => {
                       const mobileStats = getHandOverviewStats(table);
                       return (
-                        <div className="flex flex-wrap items-baseline gap-x-2 text-xs font-medium text-[#F5E4B8]">
+                        <div className="flex flex-wrap items-center gap-x-2 text-xs font-medium leading-none text-[#F5E4B8]">
                           {mobileStats.isActiveHand && mobileStats.currentStreetBets > 0 && (
                             <>
-                              <span>上街 <b className="font-mono-num">{mobileStats.previousStreetPot.toLocaleString()}</b></span>
-                              <span className="text-[#8CC9AA]">本街 <b className="font-mono-num">+{mobileStats.currentStreetBets.toLocaleString()}</b></span>
+                              <span>上街 <b className="numeric-value ml-0.5">{mobileStats.previousStreetPot.toLocaleString()}</b></span>
+                              <span className="text-[#8CC9AA]">本街 <b className="numeric-value ml-0.5">+{mobileStats.currentStreetBets.toLocaleString()}</b></span>
                             </>
                           )}
-                          <span>总池 <b className="font-mono-num">{mobileStats.pot.toLocaleString()}</b></span>
+                          <span>总池 <b className="numeric-value ml-0.5">{mobileStats.pot.toLocaleString()}</b></span>
                         </div>
                       );
                     })()}

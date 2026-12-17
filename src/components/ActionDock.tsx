@@ -123,7 +123,7 @@ export function ActionDock({
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 md:grid md:grid-cols-[minmax(0,1fr)_auto]">
-        <div className="flex min-w-0 items-center gap-1.5 text-xs">
+        <div className="flex min-w-0 items-center gap-1.5 text-xs leading-none">
           <span
             className={`h-1.5 w-1.5 shrink-0 rounded-full ${
               disabled ? 'bg-[#F59E0B] animate-pulse' : 'bg-[#D4A853]'
@@ -140,7 +140,7 @@ export function ActionDock({
             <span
               data-testid="action-dock-hand-evaluation"
               title={handEvaluationName}
-              className="min-w-0 truncate font-medium text-[#E8CF96]"
+              className="numeric-value min-w-0 truncate font-medium text-[#E8CF96]"
             >
               {handEvaluationName}
             </span>
@@ -160,7 +160,7 @@ export function ActionDock({
                   type="button"
                   disabled={disabled}
                   onClick={() => setRaiseAmount(preset.amount)}
-                  className={`touch-manipulation inline-flex items-center gap-0.5 rounded border px-1.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed ${
+                  className={`touch-manipulation inline-flex items-center gap-1 rounded border px-1.5 py-1 text-[11px] font-medium leading-none transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed ${
                     preset.accent
                       ? isSelected
                         ? 'border-[#D4A853] bg-[#362C19] font-semibold text-[#FAF0D7]'
@@ -170,8 +170,8 @@ export function ActionDock({
                         : 'border-white/[0.1] bg-[#14191B] text-[#C5CECA] hover:border-[#D4A853]/50 hover:text-white'
                   }`}
                 >
-                  <span>{preset.label}</span>
-                  <span className="action-preset-amount font-mono-num text-[10px] opacity-75">
+                  <span className="leading-none">{preset.label}</span>
+                  <span className="action-preset-amount numeric-value min-w-[3ch] text-right text-[11px] opacity-75">
                     {formatPresetAmount(preset.amount)}
                   </span>
                 </button>
@@ -207,7 +207,7 @@ export function ActionDock({
             onClick={() => onAction({ type: 'call' })}
             className="touch-manipulation h-11 sm:h-10 flex-1 sm:flex-none rounded border border-[#10B981]/40 bg-[#10241C] px-4 sm:px-6 text-sm font-semibold text-[#6EE7B7] hover:bg-[#153226] hover:text-white focus-visible:outline-2 focus-visible:outline-[#D4A853] transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed"
           >
-            CALL <span className="font-mono-num">{available.callAmount}</span>
+            CALL <span className="numeric-value ml-1 min-w-[2ch] text-right">{available.callAmount}</span>
             <span className="hidden sm:inline ml-1.5 text-xs opacity-60">[C]</span>
           </button>
         )}
@@ -255,7 +255,7 @@ export function ActionDock({
               className="touch-manipulation h-11 sm:h-10 rounded bg-[#D4A853] px-4 sm:px-5 text-sm font-bold text-[#0F1210] hover:bg-[#E1B968] focus-visible:outline-2 focus-visible:outline-white transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed"
             >
               {clampedRaise >= max ? 'ALL-IN TO' : raiseVerb}{' '}
-              <span className="font-mono-num">{clampedRaise}</span>
+              <span className="numeric-value ml-1 min-w-[3ch] text-right">{clampedRaise}</span>
               <span className="hidden sm:inline ml-1.5 text-xs opacity-70">[R]</span>
             </button>
           </div>
