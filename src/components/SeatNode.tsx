@@ -169,6 +169,18 @@ export function SeatNode({
     : undefined;
 
   if (isSelf) {
+    const isActing = isTurn && !isFolded;
+    const showWin = isWinner && Boolean(winAmount);
+    const statusText = showWin
+      ? `+${winAmount!.toLocaleString()}`
+      : isActing
+        ? [player.currentBet > 0 ? `注 ${player.currentBet.toLocaleString()}` : null,
+           hasTimedTurn ? `行动 ${secondsRemaining}s` : '行动中'].filter(Boolean).join(' · ')
+        : persistentActionText;
+    const statusTone = showWin ? 'text-[#8CC9AA]' : isActing
+      ? hasTimedTurn && secondsRemaining <= 5 ? 'text-[#F87171]' : 'text-[#E8CF96]'
+      : persistentActionTone;
+
     return (
       <div
         data-testid={`seat-${player.id}`}
@@ -203,11 +215,18 @@ export function SeatNode({
 
         </div>
 
+        <div className="flex min-w-0 w-full sm:w-[238px] shrink-0 flex-col items-start gap-3">
+          {statusText && (
+            <div data-testid="self-seat-status"
+              className={`max-w-full rounded border border-white/10 bg-[#0B0E10]/90 px-2 py-0.5 font-mono-num text-xs font-semibold [overflow-wrap:anywhere] ${statusTone}`}>
+              {statusText}
+            </div>
+          )}
         {/* Sleek Self Nameplate */}
         <div
           data-seat-anchor={player.id}
           data-folded={isFolded ? 'true' : undefined}
-          className={`relative overflow-visible min-w-0 w-[196px] sm:w-[238px] shrink-0 rounded-md px-3 py-2.5 backdrop-blur-md transition-all ${
+          className={`relative overflow-visible min-w-0 w-full rounded-md px-3 py-2.5 backdrop-blur-md transition-all ${
             impactFx ? 'z-50' : ''
           } ${
             isWinner
@@ -386,44 +405,7 @@ export function SeatNode({
                 >
                   {player.chips.toLocaleString()}
                 </span>
-                {isFolded ? null : isTurn && hasTimedTurn ? (
-                  <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-mono-num text-xs font-semibold">
-                    {player.currentBet > 0 && (
-                      <span className="text-[11px] font-normal text-[#9AA5A0]">
-                        注 {player.currentBet}
-                      </span>
-                    )}
-                    <span
-                      className={
-                        secondsRemaining <= 5 ? 'text-[#F87171]' : 'text-[#E8CF96]'
-                      }
-                    >
-                      行动 {secondsRemaining}s
-                    </span>
-                  </span>
-                ) : isTurn ? (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E8CF96]">
-                    {player.currentBet > 0 && (
-                      <span className="font-mono-num text-[11px] font-normal text-[#9AA5A0]">
-                        注 {player.currentBet}
-                      </span>
-                    )}
-                    <span>行动中</span>
-                  </span>
-                ) : isWinner && winAmount ? (
-                  <span className="font-mono-num text-xs font-semibold text-[#8CC9AA]">
-                    +{winAmount}
-                  </span>
-                ) : player.currentBet > 0 ? (
-                  <span className="inline-flex items-center gap-1 font-mono-num text-[11px] text-[#9AA5A0]">
-                    <span className="md:hidden">
-                      <ChipStackVisual2D amount={player.currentBet} maxLayers={4} />
-                    </span>
-                    <span>{player.lastActionLabel ? englishActionLabel(player.lastActionLabel) : 'BET ' + player.currentBet}</span>
-                  </span>
-                ) : player.lastActionLabel ? (
-                  <span className="text-[11px] text-[#9AA5A0]">{englishActionLabel(player.lastActionLabel)}</span>
-                ) : null}
+
               </div>
             </div>
           </div>
@@ -438,6 +420,7 @@ export function SeatNode({
               />
             </div>
           )}
+        </div>
         </div>
         {onPreActionChange && (
           <fieldset data-testid="pre-action-options" aria-label="持续自动行动" disabled={preActionDisabled}
