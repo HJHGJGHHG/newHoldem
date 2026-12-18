@@ -1,3 +1,4 @@
+import type { PreAction } from '../shared/preAction';
 import { formatHandEvaluation } from '../shared/handEvaluator';
 import { actionKind, englishActionLabel } from '../shared/actionLabels';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
@@ -21,6 +22,9 @@ export interface SeatNudgeFx {
 }
 
 interface SeatNodeProps {
+  preAction?: PreAction | null;
+  preActionDisabled?: boolean;
+  onPreActionChange?: (choice: PreAction | null) => void;
   player: ClientPlayerView;
   positionLabel?: string;
   isSelf: boolean;
@@ -51,6 +55,9 @@ function isCardInSet(card: Card, set: Card[]): boolean {
 }
 
 export function SeatNode({
+  preAction = null,
+  preActionDisabled = true,
+  onPreActionChange,
   player,
   positionLabel,
   isSelf,
@@ -165,7 +172,7 @@ export function SeatNode({
     return (
       <div
         data-testid={`seat-${player.id}`}
-        className={`self-seat relative flex items-end justify-center gap-3 sm:gap-4 ${
+        className={`self-seat relative flex items-end justify-center gap-3 sm:gap-2 ${
           impactFx ? 'z-50' : ''
         } ${isNewlyJoined ? 'animate-seat-enter' : ''}`}
       >
@@ -194,18 +201,13 @@ export function SeatNode({
           )}
         </div>
 
-          {player.handEvaluation && (
-            <span className="text-[10px] font-semibold leading-tight text-[#E8CF96]">
-              {formatHandEvaluation(player.handEvaluation)}
-            </span>
-          )}
         </div>
 
         {/* Sleek Self Nameplate */}
         <div
           data-seat-anchor={player.id}
           data-folded={isFolded ? 'true' : undefined}
-          className={`relative overflow-visible min-w-[196px] sm:min-w-[238px] rounded-md px-3 py-2.5 backdrop-blur-md transition-all ${
+          className={`relative overflow-visible min-w-0 w-[196px] sm:w-[238px] shrink-0 rounded-md px-3 py-2.5 backdrop-blur-md transition-all ${
             impactFx ? 'z-50' : ''
           } ${
             isWinner
@@ -385,7 +387,7 @@ export function SeatNode({
                   {player.chips.toLocaleString()}
                 </span>
                 {isFolded ? null : isTurn && hasTimedTurn ? (
-                  <span className="inline-flex items-center gap-1.5 font-mono-num text-xs font-semibold">
+                  <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-mono-num text-xs font-semibold">
                     {player.currentBet > 0 && (
                       <span className="text-[11px] font-normal text-[#9AA5A0]">
                         注 {player.currentBet}
@@ -437,6 +439,20 @@ export function SeatNode({
             </div>
           )}
         </div>
+        {onPreActionChange && (
+          <fieldset data-testid="pre-action-options" aria-label="持续自动行动" disabled={preActionDisabled}
+            className="pre-action-options shrink-0 space-y-1 rounded border border-white/[0.08] bg-[#0B0E10]/90 px-2 py-1.5 text-[10px] text-[#C9D3CD] disabled:opacity-45">
+            {(['check-call', 'check-fold'] as const).map(choice => (
+              <label key={choice} className="flex min-h-6 cursor-pointer items-center gap-1.5 whitespace-nowrap"
+                >
+                <input type="checkbox" aria-label={choice === 'check-call' ? 'CHECK/CALL' : 'CHECK/FOLD'}
+                  className="h-3.5 w-3.5 accent-[#D4A853] disabled:cursor-not-allowed"
+                  checked={preAction === choice} onChange={() => onPreActionChange(preAction === choice ? null : choice)} />
+                {choice === 'check-call' ? 'CHECK/CALL' : 'CHECK/FOLD'}
+              </label>
+            ))}
+          </fieldset>
+        )}
       </div>
     );
   }

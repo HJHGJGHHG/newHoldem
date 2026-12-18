@@ -1,3 +1,4 @@
+import { resolvePreAction, type PreAction } from '../shared/preAction';
 import { PreflopQuickReference } from './PreflopQuickReference';
 import { toCanonicalHandKey } from '../shared/gtoPreflopRanges';
 import { formatHandEvaluation } from '../shared/handEvaluator';
@@ -513,6 +514,43 @@ export function PokerTable({
     }
     return { selfPlayer: ordered[0], opponents: ordered.slice(1) };
   }, [table.players, myPlayerId]);
+
+  const [preAction, setPreAction] = useState<{ choice: PreAction; context: string } | null>(null);
+  const [preActionHint, setPreActionHint] = useState(false);
+  const lastAutomaticTurn = useRef<string | null>(null);
+  const reconnectState = useRef<ClientTableView | null>(null);
+  const preActionContext = `${table.roomId}:${myPlayerId}`;
+  const selectedPreAction = preAction?.context === preActionContext ? preAction.choice : null;
+  const changePreAction = (choice: PreAction | null) => {
+    setPreAction(choice ? { choice, context: preActionContext } : null);
+    if (choice) {
+      try {
+        if (!localStorage.getItem('holdem_pre_action_hint_seen')) {
+          setPreActionHint(true);
+          localStorage.setItem('holdem_pre_action_hint_seen', 'true');
+        }
+      } catch { /* Selection still works when storage is unavailable. */ }
+    }
+  };
+  useEffect(() => {
+    if (isReconnecting) {
+      reconnectState.current = table;
+      lastAutomaticTurn.current = null;
+      return;
+    }
+    if (reconnectState.current === table) return;
+    reconnectState.current = null;
+    if (!selectedPreAction || !selfPlayer?.inHand || selfPlayer.folded || selfPlayer.allIn
+      || table.allInRunout || table.phase === 'showdown' || table.phase === 'waiting'
+      || table.currentTurnPlayerId !== myPlayerId || !table.myAvailableActions) return;
+    const turnKey = `${preActionContext}:${table.handNumber}:${table.phase}:${table.analytics.currentPotTimeline.length}:${table.currentBet}:${selfPlayer.currentBet}`;
+    if (lastAutomaticTurn.current === turnKey) return;
+    const action = resolvePreAction(selectedPreAction, table.myAvailableActions);
+    if (action) {
+      lastAutomaticTurn.current = turnKey;
+      onAction(action);
+    }
+  }, [selectedPreAction, isReconnecting, selfPlayer, table, myPlayerId, preActionContext, onAction]);
 
   const winnerMap = useMemo(() => {
     return new Map(table.winners.map((w) => [w.playerId, w]));
@@ -1378,6 +1416,9 @@ export function PokerTable({
                 selfProfileFallback
               )}
               isSelf
+              preAction={selectedPreAction}
+              preActionDisabled={false}
+              onPreActionChange={changePreAction}
               isTurn={table.currentTurnPlayerId === selfPlayer.id}
               isDealer={displayDealerSeat === selfPlayer.seatIndex}
               isSmallBlind={displaySbSeat === selfPlayer.seatIndex}
@@ -1396,6 +1437,12 @@ export function PokerTable({
             />
           )}
 
+          {preActionHint && (
+            <div role="status" className="col-span-full flex items-center gap-3 rounded border border-[#D4A853]/30 bg-[#141810] p-3 text-xs text-[#E8CF96]">
+              <span>勾选后持续自动行动，直到取消。CHECK/CALL：能过牌则过牌，否则按当时金额跟注（可能全下）；CHECK/FOLD：能过牌则过牌，否则弃牌。两个选项互斥。</span>
+              <button type="button" className="shrink-0 underline" onClick={() => setPreActionHint(false)}>知道了</button>
+            </div>
+          )}
           <ActionDock
             secondsRemaining={getSecondsLeft(myPlayerId)}
             available={table.myAvailableActions}
