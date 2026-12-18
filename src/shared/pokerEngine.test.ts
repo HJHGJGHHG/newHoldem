@@ -159,6 +159,8 @@ test('custom startingChips configures initial player stacks and rebuy amount', (
   assert.equal(table.players[1].chips, 5000);
 
   table.players[0].chips = 10;
+  assert.equal(rebuyPlayerChips(table, 'p1'), false);
+  table.players[0].chips = 0;
   assert.equal(rebuyPlayerChips(table, 'p1'), true);
   assert.equal(table.players[0].chips, 5000);
 });
@@ -566,23 +568,27 @@ test('fold-win refunds uncalled excess shove, clears allIn flag, and logs refund
   assert.equal(lastTimelinePt?.potAfter, 40);
 });
 
-test('rebuyPlayerChips allows top-up below startingChips and mid-hand rebuy when busted/sat-out', () => {
+test('rebuy requires zero chips and allows busted sat-out players to rebuy', () => {
   const table = createTableState('ROOM_TOPUP', 10, 20, 2000, 30, true);
   addPlayerToTable(table, { id: 'p1', name: 'P1', chips: 1200 });
   addPlayerToTable(table, { id: 'p2', name: 'P2', chips: 2000 });
   addPlayerToTable(table, { id: 'p3', name: 'Busted', chips: 0 });
 
-  // Top-up between hands allowed when chips < startingChips
-  assert.equal(rebuyPlayerChips(table, 'p1'), true);
-  assert.equal(table.players.find((p) => p.id === 'p1')?.chips, 2000);
+  // Having fewer chips than the initial stack does not permit a top-up.
+  assert.equal(rebuyPlayerChips(table, 'p1'), false);
+  assert.equal(table.players.find((p) => p.id === 'p1')?.chips, 1200);
 
   // Start hand with p1 & p2; p3 has 0 chips so p3 is not inHand -> p3 can rebuy mid-hand!
   startNewHand(table, () => 0.4, 1000);
   assert.equal(table.players.find((p) => p.id === 'p3')?.inHand, false);
   assert.equal(rebuyPlayerChips(table, 'p3'), true);
   assert.equal(table.players.find((p) => p.id === 'p3')?.chips, 2000);
-  // Active player p1 cannot rebuy mid-hand
+  // Even with zero chips, an all-in player must wait for settlement.
+  table.players.find(p => p.id === 'p1')!.chips = 0;
+  table.players.find(p => p.id === 'p1')!.allIn = true;
   assert.equal(rebuyPlayerChips(table, 'p1'), false);
+  table.phase = 'showdown';
+  assert.equal(rebuyPlayerChips(table, 'p1'), true);
 });
 
 test('allowRebuy=false blocks mid-stack top-up and busted rebuy and exposes flag in client view', () => {

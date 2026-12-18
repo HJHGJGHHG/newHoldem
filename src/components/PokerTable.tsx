@@ -659,13 +659,7 @@ export function PokerTable({
       selfPlayer!.folded);
 
   const isSelfBusted =
-    Boolean(selfPlayer) && selfPlayer!.chips < table.bigBlind && isSelfIdleForRebuy;
-
-  const canTopUp =
-    allowRebuy &&
-    Boolean(selfPlayer) &&
-    selfPlayer!.chips < table.startingChips &&
-    isSelfIdleForRebuy;
+    Boolean(selfPlayer) && selfPlayer!.chips === 0 && isSelfIdleForRebuy;
 
   const canRemoveBots = isHost;
   const completedHeroHands = useMemo(
@@ -1337,18 +1331,7 @@ export function PokerTable({
                 </button>
               )}
 
-              {canTopUp && !isSelfBusted && (
-                <button
-                  type="button"
-                  data-testid="topup-chips-btn"
-                  disabled={isReconnecting}
-                  onClick={onRebuy}
-                  className="touch-manipulation flex h-11 sm:h-9 items-center gap-1.5 rounded border border-[#D4A853]/35 bg-[#0B0E10]/90 px-3.5 text-xs sm:text-sm font-medium text-[#E8CF96] hover:border-[#D4A853]/70 hover:bg-[#171510] transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
-                >
-                  <RefreshCw className="h-3.5 w-3.5 text-[#D4A853]" aria-hidden="true" />
-                  <span>补满筹码 ({table.startingChips.toLocaleString()})</span>
-                </button>
-              )}
+
             </div>
           )}
 
@@ -1360,7 +1343,7 @@ export function PokerTable({
             >
               <span>
                 {allowRebuy
-                  ? '筹码不足无法参与本局，可补充筹码后在下局继续上桌'
+                  ? '筹码已清零，可补码后在下局继续上桌'
                   : '筹码已归零出局，本牌桌未开启补充筹码，可继续观战或复盘本场牌局'}
               </span>
               <div className="flex items-center gap-2 shrink-0">

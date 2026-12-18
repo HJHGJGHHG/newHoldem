@@ -606,7 +606,7 @@ export function TitleScreen({
                 />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center justify-between gap-2 text-xs font-medium text-[#E8EDE9]">
-                    <span>允许玩家随意补充筹码</span>
+                    <span>允许筹码清零后补码</span>
                     <span
                       className={`text-[10px] font-semibold ${
                         allowRebuy ? 'text-[#8CC9AA]' : 'text-[#F59E0B]'
@@ -616,7 +616,7 @@ export function TitleScreen({
                     </span>
                   </span>
                   <span className="mt-0.5 block text-[11px] text-[#838D88]">
-                    开启后玩家可在局间或出局时补满至初始筹码；取消勾选则本桌禁止补码（淘汰制）
+                    开启后仅筹码清零且无需等待本手结算时可补至初始筹码；取消勾选则本桌禁止补码（淘汰制）
                   </span>
                 </span>
               </label>

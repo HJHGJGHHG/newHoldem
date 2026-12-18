@@ -627,7 +627,7 @@ export function rebuyPlayerChips(state: TableState, playerId: string): boolean {
   if (player.inHand && !player.folded && state.phase !== 'waiting' && state.phase !== 'showdown') {
     return false;
   }
-  if (player.chips >= state.startingChips) return false;
+  if (player.chips !== 0) return false;
   player.chips = state.startingChips;
   player.lastActionLabel = '补充筹码';
   pushLog(state, `${player.name} 补充了筹码至 ${state.startingChips}`);

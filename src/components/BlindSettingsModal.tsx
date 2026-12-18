@@ -326,7 +326,7 @@ export function BlindSettingsModal({
       onClick={onClose}
     >
       <div
-        className="max-h-[calc(var(--app-height,100dvh)*0.9)] w-full max-w-lg overflow-hidden rounded-xl border border-white/[0.11] bg-[#0C0F11] text-[#F3F1EC] shadow-[0_28px_72px_rgba(0,0,0,0.85)]"
+        className="max-h-[calc(var(--app-height,100dvh)*0.9)] w-full max-w-lg overflow-y-auto overscroll-contain rounded-xl border border-white/[0.11] bg-[#0C0F11] text-[#F3F1EC] shadow-[0_28px_72px_rgba(0,0,0,0.85)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Clean Editorial Header */}
@@ -639,7 +639,7 @@ export function BlindSettingsModal({
                   data-testid="save-blind-settings-btn"
                   className="h-9 rounded-md bg-[#D4A853] px-4 text-xs font-semibold text-[#0F1210] hover:bg-[#E1B968] transition-colors"
                 >
-                  保存盲注
+                  保存
                 </button>
               )}
             </div>
@@ -648,7 +648,7 @@ export function BlindSettingsModal({
 
         {/* Tab 2: Companion & Audio Settings */}
         {activeTab === 'companion' && (
-          <div className="max-h-[calc(var(--app-height,100dvh)*0.76)] overflow-y-auto p-6 space-y-6">
+          <div className="p-6 space-y-6">
             {isHost && (
               <section className="space-y-3">
                 <div className="text-sm font-medium">陪练管理</div>

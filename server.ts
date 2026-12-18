@@ -282,7 +282,7 @@ function generateRoomId(): string {
 function autoRebuyBustedBots(state: TableState): boolean {
   let rebought = false;
   for (const p of state.players) {
-    if (p.isBot && p.chips < state.bigBlind) {
+    if (p.isBot && p.chips === 0) {
       if (rebuyPlayerChips(state, p.id)) {
         rebought = true;
       }
@@ -2894,7 +2894,7 @@ async function startServer() {
           if (!ok) {
             sendJson(ws, {
               type: "error",
-              message: "当前筹码已满或本局进行中，暂不可补充",
+              message: "仅筹码清零且无需等待本手结算时可补码",
             });
             return;
           }

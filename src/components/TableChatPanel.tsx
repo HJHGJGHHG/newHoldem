@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { MessageCircle, SendHorizontal, Smile, X } from 'lucide-react';
 import {
   CHAT_WHISPER_TTL_MS,
@@ -40,6 +40,55 @@ export function TableChatPanel({
 }: TableChatPanelProps) {
   const [draft, setDraft] = useState('');
   const [trayOpen, setTrayOpen] = useState(false);
+
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const offsetRef = useRef(offset);
+  const dragRef = useRef<{ pointerId: number; x: number; y: number; left: number; top: number;
+    width: number; height: number; scale: number; offset: typeof offset } | null>(null);
+  const moveTo = (next: typeof offset) => { offsetRef.current = next; setOffset(next); };
+  const constrainPosition = useCallback(() => {
+    const node = panelRef.current;
+    if (!node) return;
+    const rect = node.getBoundingClientRect();
+    const scale = rect.width / (node.offsetWidth || rect.width) || 1;
+    const left = Math.max(0, Math.min(rect.left, window.innerWidth - rect.width));
+    const top = Math.max(0, Math.min(rect.top, window.innerHeight - rect.height));
+    const dx = (left - rect.left) / scale, dy = (top - rect.top) / scale;
+    if (Math.abs(dx) > .5 || Math.abs(dy) > .5) {
+      const next = { x: offsetRef.current.x + dx, y: offsetRef.current.y + dy };
+      offsetRef.current = next;
+      setOffset(next);
+    }
+  }, []);
+  useEffect(() => {
+    if (!open) { dragRef.current = null; return; }
+    const frame = requestAnimationFrame(constrainPosition);
+    const observer = new ResizeObserver(constrainPosition);
+    if (panelRef.current) observer.observe(panelRef.current);
+    window.addEventListener('resize', constrainPosition);
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); window.removeEventListener('resize', constrainPosition); };
+  }, [open, trayOpen, constrainPosition]);
+  const startDrag = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || (event.target as HTMLElement).closest('button')) return;
+    const node = panelRef.current;
+    if (!node) return;
+    const rect = node.getBoundingClientRect();
+    dragRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+      left: rect.left, top: rect.top, width: rect.width, height: rect.height,
+      scale: rect.width / (node.offsetWidth || rect.width) || 1, offset: offsetRef.current };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  };
+  const drag = (event: PointerEvent<HTMLDivElement>) => {
+    const start = dragRef.current;
+    if (!start || start.pointerId !== event.pointerId) return;
+    const left = Math.max(0, Math.min(start.left + event.clientX - start.x, window.innerWidth - start.width));
+    const top = Math.max(0, Math.min(start.top + event.clientY - start.y, window.innerHeight - start.height));
+    moveTo({ x: start.offset.x + (left - start.left) / start.scale,
+      y: start.offset.y + (top - start.top) / start.scale });
+  };
+  const stopDrag = () => { dragRef.current = null; };
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listEndRef = useRef<HTMLDivElement | null>(null);
@@ -112,6 +161,8 @@ export function TableChatPanel({
 
   return (
     <div
+      ref={panelRef}
+      style={open ? { transform: `translate(${offset.x}px, ${offset.y}px)` } : undefined}
       className={`pointer-events-none fixed inset-x-2.5 bottom-3 z-30 flex flex-col items-start sm:inset-x-auto sm:left-4 ${
         open ? 'sm:bottom-[120px] 2xl:bottom-4' : 'sm:bottom-4'
       }`}
@@ -205,10 +256,13 @@ export function TableChatPanel({
           role="dialog"
           aria-label="牌桌闲聊"
           data-testid="table-chat-panel"
-          className="pointer-events-auto animate-chat-drawer flex w-full sm:w-[316px] flex-col overflow-hidden rounded-2xl border border-white/[0.1] bg-[#0B0E10]/92 text-[#F3F1EC] backdrop-blur-2xl shadow-[0_22px_54px_rgba(0,0,0,0.74)]"
+          className="pointer-events-auto flex max-h-[calc(var(--app-height,100dvh)*0.9)] w-full sm:w-[316px] flex-col overflow-y-auto rounded-2xl border border-white/[0.1] bg-[#0B0E10]/92 text-[#F3F1EC] backdrop-blur-2xl shadow-[0_22px_54px_rgba(0,0,0,0.74)]"
         >
           {/* Minimal Editorial Header */}
-          <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-2.5">
+          <div data-testid="chat-drag-handle" title="拖动移动闲聊窗口"
+            onPointerDown={startDrag} onPointerMove={drag} onPointerUp={stopDrag}
+            onPointerCancel={stopDrag} onLostPointerCapture={stopDrag}
+            className="flex shrink-0 touch-none select-none cursor-grab active:cursor-grabbing items-center justify-between border-b border-white/[0.06] px-4 py-2.5">
             <h2 className="text-[13px] font-medium tracking-wide text-[#EFECE5]">
               牌桌闲聊
             </h2>
@@ -226,7 +280,7 @@ export function TableChatPanel({
           {/* Airy Message Stream */}
           <div
             data-testid="chat-history-list"
-            className="chat-scroll h-48 md:h-52 overflow-y-auto px-3.5 py-3 space-y-2 text-xs"
+            className="chat-scroll h-48 md:h-52 min-h-16 shrink overflow-y-auto px-3.5 py-3 space-y-2 text-xs"
           >
             {messages.length === 0 ? (
               <div className="flex h-full items-center justify-center text-center text-xs text-[#6F7B75]">
