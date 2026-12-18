@@ -519,7 +519,7 @@ export function PokerTable({
   const [preActionHint, setPreActionHint] = useState(false);
   const lastAutomaticTurn = useRef<string | null>(null);
   const reconnectState = useRef<ClientTableView | null>(null);
-  const preActionContext = `${table.roomId}:${myPlayerId}`;
+  const preActionContext = `${table.roomId}:${myPlayerId}:${table.handNumber}`;
   const selectedPreAction = preAction?.context === preActionContext ? preAction.choice : null;
   const changePreAction = (choice: PreAction | null) => {
     setPreAction(choice ? { choice, context: preActionContext } : null);
@@ -1400,7 +1400,7 @@ export function PokerTable({
               )}
               isSelf
               preAction={selectedPreAction}
-              preActionDisabled={false}
+              preActionDisabled={table.phase === 'waiting' || table.phase === 'showdown' || !selfPlayer.inHand || selfPlayer.folded || selfPlayer.allIn}
               onPreActionChange={changePreAction}
               isTurn={table.currentTurnPlayerId === selfPlayer.id}
               isDealer={displayDealerSeat === selfPlayer.seatIndex}
@@ -1422,7 +1422,7 @@ export function PokerTable({
 
           {preActionHint && (
             <div role="status" className="col-span-full flex items-center gap-3 rounded border border-[#D4A853]/30 bg-[#141810] p-3 text-xs text-[#E8CF96]">
-              <span>勾选后持续自动行动，直到取消。CHECK/CALL：能过牌则过牌，否则按当时金额跟注（可能全下）；CHECK/FOLD：能过牌则过牌，否则弃牌。两个选项互斥。</span>
+              <span>勾选后在本手内持续自动行动，下一手自动取消。CHECK/CALL：能过牌则过牌，否则按当时金额跟注（可能全下）；CHECK/FOLD：能过牌则过牌，否则弃牌。两个选项互斥。</span>
               <button type="button" className="shrink-0 underline" onClick={() => setPreActionHint(false)}>知道了</button>
             </div>
           )}

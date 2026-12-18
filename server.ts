@@ -113,7 +113,7 @@ const ALLOWED_CORS_ORIGINS =
       );
 
 const MAX_CUSTOM_ROOMS = 60;
-const EMPTY_ROOM_IDLE_TTL_MS = 30 * 60 * 1000;
+const SEAT_GRACE_MS = 60_000;
 const AFK_MAX_CONSECUTIVE_TIMEOUTS = 3;
 const SERVER_STARTED_AT = Date.now();
 
@@ -140,6 +140,7 @@ interface RoomContext {
   tableName: string;
   createdAt: number;
   lastActivityAt: number;
+  firstSeatTimer?: NodeJS.Timeout;
   isDefault: boolean;
   creatorId: string | null;
   creatorSecret: string | null;
@@ -333,7 +334,6 @@ function ensureDefaultClubRoom(): RoomContext {
   return ctx;
 }
 
-ensureDefaultClubRoom();
 
 function createCustomRoom(params: {
   roomId?: string;
@@ -359,7 +359,7 @@ function createCustomRoom(params: {
     let oldestTs = Infinity;
     for (const [rid, rctx] of rooms.entries()) {
       if (rctx.isDefault || rid === "CLUB01") continue;
-      const hasHuman = rctx.state.players.some((p) => !p.isBot && p.connected);
+      const hasHuman = rctx.state.players.some((p) => !p.isBot);
       if (!hasHuman && rctx.lastActivityAt < oldestTs) {
         oldestTs = rctx.lastActivityAt;
         oldestEmptyId = rid;
@@ -434,6 +434,9 @@ function createCustomRoom(params: {
     opponentProfiler: new SessionOpponentProfiler(),
   };
   rooms.set(id, ctx);
+  ctx.firstSeatTimer = setTimeout(() => {
+    if (rooms.get(id) === ctx && ctx.state.players.every(player => player.isBot)) deleteRoomById(id);
+  }, SEAT_GRACE_MS);
   return { ok: true, ctx };
 }
 
@@ -444,6 +447,7 @@ function getOrCreateRoom(roomId: string): RoomContext | null {
     existing.lastActivityAt = Date.now();
     return existing;
   }
+  if (id === "CLUB01") return ensureDefaultClubRoom();
   const created = createCustomRoom({ roomId: id });
   return created.ok ? created.ctx : null;
 }
@@ -497,6 +501,7 @@ function deleteRoomById(roomId: string): { ok: boolean; error?: string } {
   }
 
   clearRoomTimers(ctx);
+  clearTimeout(ctx.firstSeatTimer);
   ctx.deepseekApiKey = null;
 
   for (const [key, timer] of disconnectTimers.entries()) {
@@ -712,7 +717,7 @@ function scheduleBotChatReaction(
     ctx.botChatTimer = null;
     const activeKey = getEffectiveDeepSeekKey(ctx);
     if (!ctx.botChatEnabled || !activeKey || ctx.botChatInFlight) return;
-    if (!rooms.has(ctx.state.roomId)) return;
+    if (rooms.get(ctx.state.roomId) !== ctx) return;
     const stillSeated = ctx.state.players.find(
       (p) => p.id === bot.id && p.isBot,
     );
@@ -733,7 +738,7 @@ function scheduleBotChatReaction(
       timeoutMs: 9000,
     })
       .then((reply) => {
-        if (!rooms.has(ctx.state.roomId)) return;
+        if (rooms.get(ctx.state.roomId) !== ctx) return;
         const sentAt = Date.now();
         ctx.lastBotChatAt = sentAt;
         ctx.lastBotChatSpeakerId = stillSeated.id;
@@ -1273,6 +1278,7 @@ function scheduleBotTurnIfNeeded(ctx: RoomContext): void {
       ) {
         return;
       }
+      if (rooms.get(state.roomId) !== ctx) return;
       const actionAt = Date.now();
       if (state.turnDeadline !== null && actionAt >= state.turnDeadline) return;
       runtimeMetrics.botDecisionsCount += 1;
@@ -1347,6 +1353,16 @@ function rememberDepartedPlayerChips(ctx: RoomContext, playerId: string): void {
   }
 }
 
+function finishDeparture(ctx: RoomContext): void {
+  if (ctx.state.players.every(player => player.isBot)) {
+    recordShowdownIfNeeded(ctx);
+    deleteRoomById(ctx.state.roomId);
+    return;
+  }
+  broadcastRoomState(ctx);
+  broadcastRoomsList();
+}
+
 function cleanupPlayerFromCurrentRoom(
   session: ClientSession,
   immediate: boolean,
@@ -1370,12 +1386,7 @@ function cleanupPlayerFromCurrentRoom(
     ctx.playerUids.delete(playerId);
     ctx.consecutiveTimeouts.delete(playerId);
     ctx.opponentProfiler.resetPlayer(playerId);
-    if (ctx.state.players.every((p) => p.isBot) && ctx.botTimer) {
-      clearTimeout(ctx.botTimer);
-      ctx.botTimer = null;
-    }
-    broadcastRoomState(ctx);
-    broadcastRoomsList();
+    finishDeparture(ctx);
     return;
   }
 
@@ -1401,10 +1412,9 @@ function cleanupPlayerFromCurrentRoom(
         ctx.playerUids.delete(playerId);
         ctx.consecutiveTimeouts.delete(playerId);
         ctx.opponentProfiler.resetPlayer(playerId);
-        broadcastRoomState(ctx);
-        broadcastRoomsList();
+        finishDeparture(ctx);
       }
-    }, 60_000),
+    }, SEAT_GRACE_MS),
   );
 }
 
@@ -3028,17 +3038,6 @@ async function startServer() {
     () => {
       const now = Date.now();
       authStore.pruneExpiredOtps(now);
-      const toDelete: string[] = [];
-      for (const [rid, ctx] of rooms.entries()) {
-        if (ctx.isDefault || rid === "CLUB01") continue;
-        const hasHuman = ctx.state.players.some((p) => !p.isBot && p.connected);
-        if (!hasHuman && now - ctx.lastActivityAt > EMPTY_ROOM_IDLE_TTL_MS) {
-          toDelete.push(rid);
-        }
-      }
-      for (const rid of toDelete) {
-        deleteRoomById(rid);
-      }
     },
     5 * 60 * 1000,
   );
