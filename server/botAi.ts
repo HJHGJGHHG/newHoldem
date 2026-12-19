@@ -409,6 +409,7 @@ export function countPreflopCallersAndLimpers(
   deadLimpersCount: number;
   preflopRaisesCount: number;
   openTo: number;
+  previousRaiseTo: number;
   openerId: string | null;
   lastRaiserId: string | null;
 } {
@@ -418,6 +419,9 @@ export function countPreflopCallersAndLimpers(
   let firstRaiseIdx = -1;
   let preflopRaisesCount = 0;
 
+  let fullBet = state.bigBlind;
+  let minRaise = state.bigBlind;
+  let previousRaiseTo = state.bigBlind;
   let runningBet = state.bigBlind;
   const actorStreetBet = new Map<string, number>();
 
@@ -431,6 +435,11 @@ export function countPreflopCallersAndLimpers(
       nextBet > runningBet
     ) {
       runningBet = nextBet;
+      // Match the engine's cumulative reopening rule for incomplete all-ins.
+      if (nextBet - fullBet < minRaise) continue;
+      minRaise = nextBet - fullBet;
+      previousRaiseTo = fullBet;
+      fullBet = nextBet;
       preflopRaisesCount += 1;
       if (firstRaiseIdx === -1) {
         openTo = nextBet;
@@ -502,6 +511,7 @@ export function countPreflopCallersAndLimpers(
     deadLimpersCount: deadLimperIds.size,
     preflopRaisesCount,
     openTo,
+    previousRaiseTo,
     openerId,
     lastRaiserId,
   };
@@ -781,20 +791,22 @@ export function chooseBotAction(
 
   // --- PHASE 1: PREFLOP GTO MATRIX ENGINE ---
   if (state.phase === 'preflop' || state.communityCards.length === 0) {
-    const { callersCount, deadLimpersCount, preflopRaisesCount, openerId, openTo, lastRaiserId } =
+    const { callersCount, deadLimpersCount, preflopRaisesCount, openerId, openTo, previousRaiseTo, lastRaiserId } =
       countPreflopCallersAndLimpers(state, bot.id);
     const facingRaises = state.currentBet <= state.bigBlind ? 0 : Math.max(1, preflopRaisesCount);
     const facingBetBB = state.currentBet / Math.max(1, state.bigBlind);
 
     const raiser = state.players.find(p => p.id === lastRaiserId);
-    const effectiveStack = raiser ? Math.min(bot.chips + bot.currentBet, raiser.chips + raiser.currentBet) : tableEffectiveStack;
+    const liveOpponents = state.players.filter(p => p.id !== botId && p.inHand && !p.folded && !p.allIn);
+    const pendingOpponents = liveOpponents.filter(p => !p.actedThisRound || p.currentBet < state.currentBet).length;
+    const effectiveStack = raiser && !raiser.allIn ? Math.min(bot.chips + bot.currentBet, raiser.chips + raiser.currentBet) : tableEffectiveStack;
     const effectiveStackBB = effectiveStack / Math.max(1, state.bigBlind);
     const postflopOrder = state.players.filter(p => p.inHand && !p.folded)
       .map(p => p.seatIndex).sort((a, b) => a - b);
     const clockwise = [...postflopOrder.filter(i => i > state.dealerSeatIndex),
       ...postflopOrder.filter(i => i <= state.dealerSeatIndex)];
     const inPosition = raiser ? clockwise.indexOf(bot.seatIndex) > clockwise.indexOf(raiser.seatIndex) : false;
-    const priceDefense = effectiveStackBB > 15 && (facingRaises === 1 || facingRaises === 2) && !!raiser;
+    const priceDefense = effectiveStackBB > 15 && facingRaises >= 1 && !!raiser;
 
     const gtoMix = getGtoPreflopMix({
       holeCards: bot.holeCards,
@@ -919,11 +931,20 @@ export function chooseBotAction(
     }
 
     const callAmount = available.callAmount;
-    const potAfterCall = Math.max(1, state.pot + callAmount);
+    const eligibleCap = bot.totalContributed + callAmount;
+    const excess = state.players.reduce((sum, p) => sum + Math.max(0, p.totalContributed - eligibleCap), 0)
+      + (state.deadContributions ?? []).reduce((sum, chips) => sum + Math.max(0, chips - eligibleCap), 0);
+    const potAfterCall = Math.max(1, state.pot + callAmount - excess);
     if (priceDefense) {
+      const read = profiler?.getOpponentRead(raiser.id);
+      const raiserPosition = resolveGtoPosition(state, raiser.seatIndex);
+      const positionPressure = raiserPosition === 'UTG' ? .10 : raiserPosition === 'HJ' ? .05 : 0;
+      const profilePressure = read ? read.confidence * Math.max(-.12, Math.min(.12, .20 - read.pfrRate)) : 0;
       const mix = pricePreflopDefense({
         key, raise: raiseFreq, call: callFreq, style: personality.name,
-        facingOpen: facingRaises === 1, raiseToBB: facingBetBB, openToBB: openTo / state.bigBlind,
+        facingOpen: facingRaises === 1, raiseToBB: facingBetBB, openToBB: (facingRaises >= 3 ? previousRaiseTo : openTo) / state.bigBlind,
+        facingFourBet: facingRaises >= 3,
+        extraPressure: positionPressure + profilePressure + Math.min(3, pendingOpponents) * .045,
         potOdds: callAmount / potAfterCall,
         spr: Math.max(0, effectiveStack - bot.currentBet - callAmount) / potAfterCall,
         inPosition, cold: facingRaises === 2 && openerId !== botId,
@@ -931,7 +952,7 @@ export function chooseBotAction(
       raiseFreq = mix.raise;
       callFreq = mix.call;
     }
-    if (!available.canRaise || !state.players.some(p => p.id !== botId && p.inHand && !p.folded && !p.allIn && p.chips > 0)) {
+    if (!available.canRaise || !liveOpponents.length) {
       // Price calls independently when a raise cannot be contested.
       if (key === 'AA' || key === 'KK') callFreq = 1;
       else if (['QQ', 'AKs', 'AKo'].includes(key)) {
@@ -940,6 +961,11 @@ export function chooseBotAction(
       raiseFreq = 0;
     }
 
+    if (facingRaises === 2 && openerId !== botId && !SQUEEZE_CORE_VALUE.has(key)) {
+      // Cold four-bets risk both the opener and the three-bettor continuing.
+      const blockerCandidate = SQUEEZE_BLOCKER_BLUFF.has(key) && effectiveStackBB >= 55;
+      raiseFreq *= blockerCandidate ? .45 : .15;
+    }
     if (available.canRaise && r < raiseFreq) {
       if (
         effectiveStackBB <= 15 ||
@@ -988,7 +1014,7 @@ export function chooseBotAction(
     }
 
     const callAmt = available.callAmount;
-    const potOdds = callAmt / Math.max(1, state.pot + callAmt);
+    const potOdds = callAmt / potAfterCall;
     if (available.canCall && potOdds <= 0.14 && preStrength >= 0.35) {
       return { type: 'call' };
     }

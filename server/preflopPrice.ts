@@ -11,6 +11,8 @@ interface DefenseSpot {
   spr: number;
   inPosition: boolean;
   cold: boolean;
+  facingFourBet: boolean;
+  extraPressure: number;
   style: BotPersonality['name'];
 }
 
@@ -25,17 +27,17 @@ export function pricePreflopDefense(s: DefenseSpot) {
   const suited = s.key.endsWith('s');
   const strong = ['QQ', 'JJ', 'AKs', 'AKo', 'AQs'].includes(s.key);
   const speculative = !strong && (pair || suited);
-  const reference = s.facingOpen ? 2.5 : 3.5;
+  const reference = s.facingFourBet ? 2.35 : s.facingOpen ? 2.5 : 3.5;
   const multiple = s.facingOpen ? s.raiseToBB : s.raiseToBB / Math.max(1, s.openToBB);
   const price = Math.log2(multiple / reference);
   const oddsPenalty = (s.potOdds - (s.facingOpen ? .30 : .34)) * 1.6;
   const shallow = clamp((5 - s.spr) / 5, 0, 1);
-  const pressure = price * .80 + oddsPenalty + (s.inPosition ? -.06 : .12)
+  const pressure = price * .80 + s.extraPressure + oddsPenalty + (s.inPosition ? -.06 : .12)
     + (s.cold ? .35 : 0) + shallow * (speculative ? .65 : .15);
   const elasticity = strong ? .38 : pair ? .86 : suited ? 1 : 1.22;
   const callScale = Math.exp(-pressure * elasticity * sensitivity[s.style]);
   const blocker = suited && s.key.startsWith('A') && !strong;
-  const cheapBluff = blocker && s.style === 'lag' && s.spr > 2
+  const cheapBluff = blocker && !s.facingFourBet && s.style === 'lag' && s.spr > 2
     ? .06 * clamp(1 - price, 0, 1) : 0;
   const raise = clamp(s.raise * Math.exp(-Math.max(0, pressure) * (strong ? .16 : .85)) + cheapBluff, 0, 1);
   return { raise, call: clamp(s.call * callScale, 0, 1 - raise) };
