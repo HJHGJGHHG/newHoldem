@@ -770,3 +770,30 @@ test('short-stack all-in caller scales squeeze cleanly and 200 random legal game
   }
 });
 
+
+test('T9s defense responds to the price of a BB 3-bet and to playing style', () => {
+  function callShare(sizeBB: number, name: string) {
+    const state = createTableState('DEFENSE', 10, 20, 2000);
+    for (let i = 0; i < 6; i++) {
+      addPlayerToTable(state, { id: String(i), name: i === 0 ? name : String(i), chips: 2000, isBot: i === 0 });
+    }
+    startNewHand(state, () => .42);
+    for (const action of [
+      { type: 'fold' }, { type: 'fold' }, { type: 'fold' },
+      { type: 'raise', amount: 50 }, { type: 'fold' }, { type: 'raise', amount: sizeBB * 20 },
+    ] as const) {
+      assert.ok(applyPlayerAction(state, state.currentTurnPlayerId!, action).ok);
+    }
+    assert.equal(state.currentTurnPlayerId, '0');
+    state.players[0].holeCards = [{ rank: 10, suit: 'clubs' }, { rank: 9, suit: 'clubs' }];
+    let calls = 0;
+    for (let i = 0; i < 500; i++) {
+      if (chooseBotAction(state, '0', () => (i + .5) / 500).type === 'call') calls++;
+    }
+    return calls / 500;
+  }
+  const rates = [6, 9, 14, 20].map(size => callShare(size, '林澈'));
+  assert.ok(rates.every((rate, i) => i === 0 || rate < rates[i - 1]));
+  assert.ok(rates[0] - rates[3] > .30);
+  assert.ok(callShare(14, '陆沉') > rates[2]);
+});

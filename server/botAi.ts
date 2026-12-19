@@ -1,3 +1,4 @@
+import { pricePreflopDefense } from './preflopPrice';
 import { evaluateBestHand } from '../src/shared/handEvaluator';
 import { getAvailableActions } from '../src/shared/pokerEngine';
 import type { Card, PlayerAction, TableState } from '../src/shared/types';
@@ -407,11 +408,13 @@ export function countPreflopCallersAndLimpers(
   callersCount: number;
   deadLimpersCount: number;
   preflopRaisesCount: number;
+  openTo: number;
   openerId: string | null;
   lastRaiserId: string | null;
 } {
   let openerId: string | null = null;
   let lastRaiserId: string | null = null;
+  let openTo = 0;
   let firstRaiseIdx = -1;
   let preflopRaisesCount = 0;
 
@@ -430,6 +433,7 @@ export function countPreflopCallersAndLimpers(
       runningBet = nextBet;
       preflopRaisesCount += 1;
       if (firstRaiseIdx === -1) {
+        openTo = nextBet;
         firstRaiseIdx = i;
         openerId = pt.actorId;
       }
@@ -497,6 +501,7 @@ export function countPreflopCallersAndLimpers(
     callersCount: Number(callersCount.toFixed(2)),
     deadLimpersCount: deadLimperIds.size,
     preflopRaisesCount,
+    openTo,
     openerId,
     lastRaiserId,
   };
@@ -562,6 +567,7 @@ export function computePreflopSqueezeOrThreeBetTarget(params: {
   effectiveStack: number;
   botChips: number;
   botCurrentBet?: number;
+  inPosition?: boolean;
   minRaiseTo: number;
   maxRaiseTo: number;
 }): { target: number; isCommitShove: boolean } {
@@ -577,7 +583,7 @@ export function computePreflopSqueezeOrThreeBetTarget(params: {
     minRaiseTo,
     maxRaiseTo,
   } = params;
-  const isOop = position === 'SB' || position === 'BB';
+  const isOop = params.inPosition === undefined ? position === 'SB' || position === 'BB' : !params.inPosition;
   const botTotalStack = botChips + botCurrentBet;
 
   let rawTarget: number;
@@ -747,7 +753,7 @@ export function chooseBotAction(
   const isHeadsUp = inHandCount <= 2 || activeOpponents === 1;
   const position = resolveGtoPosition(state, bot.seatIndex);
 
-  const effectiveStack = Math.min(
+  const tableEffectiveStack = Math.min(
     bot.chips + bot.currentBet,
     Math.max(
       state.bigBlind,
@@ -756,7 +762,6 @@ export function chooseBotAction(
         .map((p) => p.chips + p.currentBet)
     )
   );
-  const effectiveStackBB = effectiveStack / Math.max(1, state.bigBlind);
 
   const snapBet = (desired: number): number => {
     const unit = Math.max(1, state.smallBlind);
@@ -776,16 +781,26 @@ export function chooseBotAction(
 
   // --- PHASE 1: PREFLOP GTO MATRIX ENGINE ---
   if (state.phase === 'preflop' || state.communityCards.length === 0) {
-    const { callersCount, deadLimpersCount, preflopRaisesCount } =
+    const { callersCount, deadLimpersCount, preflopRaisesCount, openerId, openTo, lastRaiserId } =
       countPreflopCallersAndLimpers(state, bot.id);
     const facingRaises = state.currentBet <= state.bigBlind ? 0 : Math.max(1, preflopRaisesCount);
     const facingBetBB = state.currentBet / Math.max(1, state.bigBlind);
+
+    const raiser = state.players.find(p => p.id === lastRaiserId);
+    const effectiveStack = raiser ? Math.min(bot.chips + bot.currentBet, raiser.chips + raiser.currentBet) : tableEffectiveStack;
+    const effectiveStackBB = effectiveStack / Math.max(1, state.bigBlind);
+    const postflopOrder = state.players.filter(p => p.inHand && !p.folded)
+      .map(p => p.seatIndex).sort((a, b) => a - b);
+    const clockwise = [...postflopOrder.filter(i => i > state.dealerSeatIndex),
+      ...postflopOrder.filter(i => i <= state.dealerSeatIndex)];
+    const inPosition = raiser ? clockwise.indexOf(bot.seatIndex) > clockwise.indexOf(raiser.seatIndex) : false;
+    const priceDefense = effectiveStackBB > 15 && (facingRaises === 1 || facingRaises === 2) && !!raiser;
 
     const gtoMix = getGtoPreflopMix({
       holeCards: bot.holeCards,
       position,
       facingRaises,
-      facingBetBB,
+      facingBetBB: priceDefense ? (facingRaises === 1 ? 2.5 : 9) : facingBetBB,
       effectiveStackBB,
       isHeadsUp,
       canCheck: available.canCheck,
@@ -813,6 +828,7 @@ export function chooseBotAction(
             effectiveStack,
             botChips: bot.chips,
             botCurrentBet: bot.currentBet,
+            inPosition,
             minRaiseTo: available.minRaiseTo,
             maxRaiseTo: available.maxRaiseTo,
           })
@@ -831,7 +847,7 @@ export function chooseBotAction(
     } else if (facingRaises === 1) {
       if (callersCount >= 0.5) {
         // Multiway squeeze spot: attack capped cold-callers + opener dead money
-        const isOopSqueeze = position === 'SB' || position === 'BB';
+        const isOopSqueeze = !inPosition;
         const wouldCommitShove = Boolean(plannedSqueeze?.isCommitShove);
         const aggScale = personality.aggression < 0 ? 0.5 : 1.0;
 
@@ -890,7 +906,7 @@ export function chooseBotAction(
       }
     }
 
-    if (callFreq > 0 || personality.looseness > 0.05) {
+    if (callFreq > 0 || (facingRaises === 0 && personality.looseness > 0.05)) {
       callFreq = Math.max(
         0,
         Math.min(1 - raiseFreq, callFreq + personality.looseness * (0.45 + dev))
@@ -899,6 +915,28 @@ export function chooseBotAction(
 
     if (preflopRaisesCount >= 4 && key !== 'AA' && key !== 'KK') {
       callFreq = Math.min(1, callFreq + raiseFreq);
+      raiseFreq = 0;
+    }
+
+    const callAmount = available.callAmount;
+    const potAfterCall = Math.max(1, state.pot + callAmount);
+    if (priceDefense) {
+      const mix = pricePreflopDefense({
+        key, raise: raiseFreq, call: callFreq, style: personality.name,
+        facingOpen: facingRaises === 1, raiseToBB: facingBetBB, openToBB: openTo / state.bigBlind,
+        potOdds: callAmount / potAfterCall,
+        spr: Math.max(0, effectiveStack - bot.currentBet - callAmount) / potAfterCall,
+        inPosition, cold: facingRaises === 2 && openerId !== botId,
+      });
+      raiseFreq = mix.raise;
+      callFreq = mix.call;
+    }
+    if (!available.canRaise || !state.players.some(p => p.id !== botId && p.inHand && !p.folded && !p.allIn && p.chips > 0)) {
+      // Price calls independently when a raise cannot be contested.
+      if (key === 'AA' || key === 'KK') callFreq = 1;
+      else if (['QQ', 'AKs', 'AKo'].includes(key)) {
+        callFreq = Math.max(callFreq, Math.max(0, 1 - callAmount / potAfterCall));
+      }
       raiseFreq = 0;
     }
 
@@ -928,7 +966,7 @@ export function chooseBotAction(
             : snapBet(plannedSqueeze.target),
         };
       }
-      const isOop4Bet = position === 'SB' || position === 'BB';
+      const isOop4Bet = !inPosition;
       const cold4BetMult = (isOop4Bet ? 2.65 : 2.3) + (callersCount > 0 ? 0.65 * callersCount : 0);
       const fourBetTarget = state.currentBet * cold4BetMult;
       const botTotalStack = bot.chips + bot.currentBet;
@@ -998,7 +1036,7 @@ export function chooseBotAction(
   const isPfa = wasPreflopAggressor(state, bot.id);
   const streetsLeft = state.phase === 'flop' ? 3 : state.phase === 'turn' ? 2 : 1;
   const spr = bot.chips / Math.max(1, state.pot);
-  const geoFrac = computeGeometricBetFraction(state.pot, effectiveStack, streetsLeft);
+  const geoFrac = computeGeometricBetFraction(state.pot, tableEffectiveStack, streetsLeft);
   const { rangeAdv, nutAdv } = computeBoardRangeAdvantage({
     board,
     isPfa,
