@@ -11,8 +11,9 @@ import { fileURLToPath } from "url";
 import { statSync } from "fs";
 import { WebSocket, WebSocketServer } from "ws";
 import { EmailAuthStore } from "./server/authStore";
-import { chooseBotAction } from "./server/botAi";
-import { chooseBotActionWithAiEnhancement } from "./server/botAiAdvisor";
+import { scheduleProfile, forgetRead, playMode } from "./server/botReads";
+import { modelConfig } from "./server/botModel";
+import { emergencyAction, legalAction, chooseBotActionWithAiEnhancement } from "./server/botAiAdvisor";
 import {
   buildBotChatMessages,
   requestDeepSeekReply,
@@ -160,6 +161,7 @@ interface RoomContext {
     }
   >;
   botTimer: NodeJS.Timeout | null;
+  botJob?: { key: string; abort: AbortController };
   allInTimer: NodeJS.Timeout | null;
   autoNextTimer: NodeJS.Timeout | null;
   botChatTimer: NodeJS.Timeout | null;
@@ -172,8 +174,8 @@ interface RoomContext {
   opponentProfiler: SessionOpponentProfiler;
 }
 
-const reviewCaches = new WeakMap<RoomContext, HandReviewCache>();
-function getReviewCache(ctx: RoomContext): HandReviewCache {
+const reviewCaches = new WeakMap<object, HandReviewCache>();
+function getReviewCache(ctx: object): HandReviewCache {
   let cache = reviewCaches.get(ctx);
   if (!cache) { cache = new HandReviewCache(); reviewCaches.set(ctx, cache); }
   return cache;
@@ -197,6 +199,11 @@ const runtimeMetrics = {
   wsMessagesHandled: 0,
   rateLimitRejections: 0,
   botDecisionsCount: 0,
+  botMaxDecisionMs: 0,
+  botOverBudget: 0,
+  botEmergency: 0,
+  botRepriced: 0,
+  botAi: { accepted: 0, guarded: 0, timeout: 0, invalid: 0, error: 0 },
   botDecisionTotalMs: 0,
 };
 
@@ -475,10 +482,7 @@ function canRequesterDeleteRoom(
 }
 
 function clearRoomTimers(ctx: RoomContext): void {
-  if (ctx.botTimer) {
-    clearTimeout(ctx.botTimer);
-    ctx.botTimer = null;
-  }
+  cancelBotTurn(ctx);
   if (ctx.allInTimer) {
     clearTimeout(ctx.allInTimer);
     ctx.allInTimer = null;
@@ -795,6 +799,11 @@ function recordShowdownIfNeeded(ctx: RoomContext): void {
 
   // Update strictly session-scoped opponent profiler with showdown reveals & hand completion
   ctx.opponentProfiler.observeHandEnd(state);
+  if (isPracticeWithBots) {
+    for (const p of state.players) {
+      if (!p.isBot && p.inHand) scheduleProfile(ctx.opponentProfiler, p.id);
+    }
+  }
 
   const matchedHandRecord = resolveCompletedHandRecord(
     state.handHistory,
@@ -1230,101 +1239,70 @@ function scheduleAutoNextHandIfNeeded(ctx: RoomContext): void {
   }, delay);
 }
 
+function cancelBotTurn(ctx: RoomContext) {
+  if (ctx.botTimer) clearTimeout(ctx.botTimer);
+  ctx.botTimer = null;
+  ctx.botJob?.abort.abort();
+  ctx.botJob = undefined;
+}
+
 function scheduleBotTurnIfNeeded(ctx: RoomContext): void {
-  if (ctx.botTimer) {
-    clearTimeout(ctx.botTimer);
-    ctx.botTimer = null;
-  }
-
   const { state } = ctx;
-  if (
-    state.phase === "waiting" ||
-    state.phase === "showdown" ||
-    state.allInRunout ||
-    !state.currentTurnPlayerId
-  ) {
+  const actor = state.players.find(p => p.id === state.currentTurnPlayerId && p.isBot);
+  if (!actor || state.allInRunout || state.phase === "waiting" ||
+      state.phase === "showdown" || !state.players.some(p => !p.isBot && p.connected)) {
+    cancelBotTurn(ctx);
     return;
   }
-
-  const hasConnectedHuman = state.players.some((p) => !p.isBot && p.connected);
-  if (!hasConnectedHuman) {
-    return;
-  }
-
-  const activePlayer = state.players.find(
-    (p) => p.id === state.currentTurnPlayerId,
-  );
-  if (!activePlayer || !activePlayer.isBot) return;
-
-  const thinkMs = 700 + crypto.randomInt(0, 1100);
-  const scheduledHandNumber = state.handNumber;
-  ctx.botTimer = setTimeout(() => {
-    ctx.botTimer = null;
-    if (
-      state.handNumber !== scheduledHandNumber ||
-      state.currentTurnPlayerId !== activePlayer.id
-    ) {
-      return;
+  const id = actor.id;
+  const hand = state.handNumber;
+  const key = [state.handNumber, state.phase, id, state.currentHandActions.length, state.pot,
+    state.currentBet, ...state.players.map(p => p.folded ? '-' : p.id)].join('|');
+  if (ctx.botJob?.key === key) return; // A broadcast cannot restart the clock.
+  cancelBotTurn(ctx);
+  const job = ctx.botJob = { key, abort: new AbortController() };
+  const started = performance.now();
+  const budget = Math.max(0, Math.min(4450, (state.turnDeadline ?? Infinity) - Date.now() - 200));
+  const thinkMs = Math.min(budget, 700 + crypto.randomInt(0, 1100));
+  let best = emergencyAction(state, id);
+  let hasLocal = false;
+  const commit = () => {
+    if (ctx.botJob !== job || rooms.get(state.roomId) !== ctx || state.handNumber !== hand ||
+        state.currentTurnPlayerId !== id || (state.turnDeadline !== null && Date.now() >= state.turnDeadline)) return;
+    cancelBotTurn(ctx);
+    const elapsed = performance.now() - started;
+    runtimeMetrics.botDecisionsCount++;
+    runtimeMetrics.botDecisionTotalMs += elapsed;
+    runtimeMetrics.botMaxDecisionMs = Math.max(runtimeMetrics.botMaxDecisionMs, elapsed);
+    if (elapsed > 5000) runtimeMetrics.botOverBudget++;
+    if (!hasLocal || !legalAction(state, id, best)) {
+      runtimeMetrics.botEmergency++;
+      best = emergencyAction(state, id);
     }
-    if (!state.players.some((p) => !p.isBot && p.connected)) return;
-
-    const commitBotAction = (
-      action: ReturnType<typeof chooseBotAction>,
-      elapsed: number,
-    ) => {
-      if (
-        state.handNumber !== scheduledHandNumber ||
-        state.currentTurnPlayerId !== activePlayer.id
-      ) {
-        return;
-      }
-      if (rooms.get(state.roomId) !== ctx) return;
-      const actionAt = Date.now();
-      if (state.turnDeadline !== null && actionAt >= state.turnDeadline) return;
-      runtimeMetrics.botDecisionsCount += 1;
-      runtimeMetrics.botDecisionTotalMs += elapsed;
-
-      ctx.opponentProfiler.observeAction(state, activePlayer.id, action);
-      const res = applyPlayerAction(
-        state,
-        activePlayer.id,
-        action,
-        actionAt,
-        { stepAllIn: true },
-      );
-      if (res.ok) {
-        broadcastRoomState(ctx);
-      }
-    };
-
-    const t0 = performance.now();
-    const useAiEnhance =
-      process.env.AI_BOT_ENHANCEMENT?.trim().toLowerCase() === "true" &&
-      Boolean(process.env.DEEPSEEK_API_KEY?.trim());
-    if (
-      useAiEnhance &&
-      state.phase !== "preflop" &&
-      state.pot >= state.bigBlind * 8
-    ) {
-      void chooseBotActionWithAiEnhancement({
-        state,
-        botId: activePlayer.id,
-        profiler: ctx.opponentProfiler,
-        rng: cryptoRng,
-      }).then((decision) => {
-        commitBotAction(decision.action, performance.now() - t0);
-      });
-      return;
+    ctx.opponentProfiler.observeAction(state, id, best);
+    const result = applyPlayerAction(state, id, best, Date.now(), { stepAllIn: true });
+    if (result.ok) broadcastRoomState(ctx);
+  };
+  // The timer includes the animation delay, queue, network and any re-solve.
+  ctx.botTimer = setTimeout(commit, budget);
+  void chooseBotActionWithAiEnhancement({
+    state, botId: id, rng: cryptoRng, profiler: ctx.opponentProfiler,
+    worker: state.phase !== 'preflop',
+    deadline: started + budget - 70, signal: job.abort.signal,
+    onLocal: action => { best = action; hasLocal = true; },
+  }).then(result => {
+    if (ctx.botJob !== job) return;
+    if (!result.emergency) {
+      best = result.action;
+      hasLocal = true;
     }
-
-    const action = chooseBotAction(
-      state,
-      activePlayer.id,
-      cryptoRng,
-      ctx.opponentProfiler,
-    );
-    commitBotAction(action, performance.now() - t0);
-  }, thinkMs);
+    if (result.adviceStatus) runtimeMetrics.botAi[result.adviceStatus]++;
+    if (result.rangeUpdated) runtimeMetrics.botRepriced++;
+    if (ctx.botTimer) clearTimeout(ctx.botTimer);
+    const elapsed = performance.now() - started;
+    if (elapsed >= thinkMs) commit();
+    else ctx.botTimer = setTimeout(commit, thinkMs - elapsed);
+  }).catch(() => { if (ctx.botJob === job) commit(); });
 }
 
 function recordMidHandDeparture(ctx: RoomContext, playerId: string): void {
@@ -1385,6 +1363,7 @@ function cleanupPlayerFromCurrentRoom(
     ctx.seatSecrets.delete(playerId);
     ctx.playerUids.delete(playerId);
     ctx.consecutiveTimeouts.delete(playerId);
+    forgetRead(ctx.opponentProfiler, playerId);
     ctx.opponentProfiler.resetPlayer(playerId);
     finishDeparture(ctx);
     return;
@@ -1411,7 +1390,8 @@ function cleanupPlayerFromCurrentRoom(
         ctx.seatSecrets.delete(playerId);
         ctx.playerUids.delete(playerId);
         ctx.consecutiveTimeouts.delete(playerId);
-        ctx.opponentProfiler.resetPlayer(playerId);
+        forgetRead(ctx.opponentProfiler, playerId);
+    ctx.opponentProfiler.resetPlayer(playerId);
         finishDeparture(ctx);
       }
     }, SEAT_GRACE_MS),
@@ -1473,14 +1453,15 @@ async function startServer() {
       activeSessions: sessions.size,
       memoryRssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
       persistence: "sqlite",
-      botEngine: "gto-v3-rnr",
+      botEngine: "turn-river-cfr+",
+      botStrategyMode: playMode(),
       gtoSolverCacheSize: sharedGtoSpotCache.size,
       aiProviders: {
         deepseek: Boolean(process.env.DEEPSEEK_API_KEY?.trim()),
         gemini: Boolean(process.env.GEMINI_API_KEY?.trim()),
         texasSolver: Boolean(process.env.TEXASSOLVER_BIN?.trim()),
         botAiEnhancement:
-          process.env.AI_BOT_ENHANCEMENT?.trim().toLowerCase() === "true",
+          process.env.AI_BOT_ENHANCEMENT?.trim().toLowerCase() === "true" && !!modelConfig() && playMode() !== "gto",
       },
     });
   });
@@ -1504,6 +1485,11 @@ async function startServer() {
       rateLimitRejections: runtimeMetrics.rateLimitRejections,
       botDecisionsCount: runtimeMetrics.botDecisionsCount,
       avgBotDecisionMs,
+      botMaxDecisionMs: Math.ceil(runtimeMetrics.botMaxDecisionMs),
+      botOverBudget: runtimeMetrics.botOverBudget,
+      botEmergency: runtimeMetrics.botEmergency,
+      botRepriced: runtimeMetrics.botRepriced,
+      botAi: runtimeMetrics.botAi,
       gtoSolverCache: {
         size: sharedGtoSpotCache.size,
         hits: sharedGtoSpotCache.hits,
@@ -1523,6 +1509,7 @@ async function startServer() {
     getClientIp,
     extractBearerToken,
     normalizeRoomId,
+    getReviewCache,
     getRoom: (roomId) => rooms.get(roomId),
     gtoEvalLimiter,
     personaAiLimiter,
@@ -1575,7 +1562,8 @@ async function startServer() {
     res.json({ roomId: id, history });
   });
 
-  app.post("/api/rooms/:roomId/hand-review", (req, res) => {
+  app.post("/api/rooms/:roomId/hand-review", async (req, res, next) => {
+    try {
     const id = normalizeRoomId(req.params.roomId);
     const ctx = rooms.get(id);
     if (!ctx) {
@@ -1657,7 +1645,7 @@ async function startServer() {
       }),
     };
 
-    const report = getReviewCache(ctx).get({
+    const report = await getReviewCache(ctx).get({
       record: safeRecord,
       heroId: playerId,
       startingChips: ctx.state.startingChips,
@@ -1672,6 +1660,7 @@ async function startServer() {
 
     const availableHandNumbers = heroHands.map((h) => h.handNumber).reverse();
     res.json({ ok: true, report, availableHandNumbers });
+    } catch (error) { next(error); }
   });
 
   app.post("/api/rooms/:roomId/session-review", async (req, res, next) => {
@@ -1765,7 +1754,7 @@ async function startServer() {
         }),
       };
 
-      const report = getReviewCache(ctx).get({
+      const report = await getReviewCache(ctx).get({
         record: safeRecord,
         heroId: playerId,
         startingChips: ctx.state.startingChips,
@@ -1773,7 +1762,7 @@ async function startServer() {
       });
       if (report) {
         reports.push(report);
-        reportsByHand[report.handNumber] = report;
+        if (body.summaryOnly !== true) reportsByHand[report.handNumber] = report;
       }
     }
 

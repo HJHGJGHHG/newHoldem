@@ -1611,6 +1611,8 @@ export function PokerTable({
 
       {handReviewOpen && <HandReviewModal
         open={handReviewOpen}
+        handHistory={table.analytics.handHistory}
+        myPlayerId={myPlayerId}
         roomId={table.roomId}
         mode={handReviewMode}
         bookmarkedHands={bookmarkedHands}

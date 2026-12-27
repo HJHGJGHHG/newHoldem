@@ -1,14 +1,14 @@
 import { pricePreflopDefense } from './preflopPrice';
+import { opponentLines } from './opponentLines';
+import { resolveSeatPositions } from '../src/shared/tableOverview';
+import { postflopStrategy } from './postflopStrategy';
 import { evaluateBestHand } from '../src/shared/handEvaluator';
+import { priorBarrels } from '../src/shared/handReplay';
 import { getAvailableActions } from '../src/shared/pokerEngine';
 import type { Card, PlayerAction, TableState } from '../src/shared/types';
 import {
   analyzeBoardTexture,
   computeGeometricBetFraction,
-  computeMdf,
-  computeOptimalBluffRatio,
-  estimatePostflopEquity,
-  evaluateBlockers,
   getGtoPreflopMix,
   toCanonicalHandKey,
   type GtoPosition,
@@ -93,16 +93,6 @@ export function getBotPersonality(seed: string): BotPersonality {
     hash = (hash * 31 + seed.charCodeAt(i)) | 0;
   }
   return BOT_PERSONALITY_PROFILES[Math.abs(hash) % BOT_PERSONALITY_PROFILES.length];
-}
-
-function createSeededRng(seed: number): () => number {
-  let a = seed | 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 export function evaluatePreflopStrength(holeCards: Card[]): number {
@@ -615,25 +605,24 @@ export function computePreflopSqueezeOrThreeBetTarget(params: {
   };
 }
 
-function countStreetRaises(state: TableState): number {
-  return state.currentPotTimeline.filter(
-    (pt) =>
-      pt.street === state.phase &&
-      (pt.actionType === 'raise' || pt.actionType === 'bet' || pt.actionType === 'allin')
-  ).length;
-}
-
-function wasPreflopAggressor(state: TableState, playerId: string): boolean {
-  let lastAggressor: string | null = null;
+function streetAggression(state: TableState) {
+  let bettor: string | undefined;
+  const paid = new Map<string, number>();
+  let raises = 0;
+  let bet = 0;
   for (const pt of state.currentPotTimeline) {
-    if (
-      pt.street === 'preflop' &&
-      (pt.actionType === 'raise' || pt.actionType === 'allin')
-    ) {
-      lastAggressor = pt.actorId;
+    if (pt.street !== state.phase) continue;
+    const total = (paid.get(pt.actorId) ?? 0) + pt.amountAdded;
+    paid.set(pt.actorId, total);
+    if (total > bet) {
+      bet = total;
+      if (pt.actionType !== 'blind') {
+        raises++;
+        bettor = pt.actorId;
+      }
     }
   }
-  return lastAggressor === playerId;
+  return { raises, bettor };
 }
 
 function findPrimaryOpponentId(state: TableState, botId: string): string | null {
@@ -656,7 +645,7 @@ function findPrimaryOpponentId(state: TableState, botId: string): string | null 
 
 function flopCheckedThrough(state: TableState): boolean {
   if (state.phase !== 'turn') return false;
-  const flopEvents = state.currentPotTimeline.filter((pt) => pt.street === 'flop');
+  const flopEvents = state.currentHandActions.filter((pt) => pt.street === 'flop');
   return (
     flopEvents.length > 0 &&
     flopEvents.every((pt) => pt.actionType === 'check')
@@ -733,14 +722,17 @@ function isTurnScareCard(board: Card[], texture: ReturnType<typeof analyzeBoardT
  * - Preflop: 6-max / Heads-Up 169-hand GTO frequency charts + <=15BB Nash push/fold + limp isolation + RNR exploit overlay
  * - Postflop: Zero-allocation Monte Carlo equity vs aggression-weighted range,
  *   range/nut advantage c-betting, turn probes & scare-card double barrels, OOP check-raise traps/semi-bluffs,
- *   MDF defense, blocker-driven river polarized bluffs/overbets, geometric sizing, AND real-time Bayesian
+ *   Position- and price-aware defense, blocker-driven river polarized bluffs/overbets, geometric sizing, AND real-time Bayesian
  *   Dirichlet-Beta opponent profiling with RNR safety margin.
  */
 export function chooseBotAction(
   state: TableState,
   botId: string,
   rng: () => number = Math.random,
-  profiler?: SessionOpponentProfiler
+  profiler?: Pick<SessionOpponentProfiler, 'buildExploitPlan'> & { readPressure?: (id: string) => number },
+  onStrategy?: (strategy: ReturnType<typeof postflopStrategy>) => void,
+  tilt?: import('./gtoRanges').RangeTilt,
+  training = false
 ): PlayerAction {
   const available = getAvailableActions(state, botId);
   if (!available) return { type: 'fold' };
@@ -748,19 +740,20 @@ export function chooseBotAction(
   const bot = state.players.find((p) => p.id === botId);
   if (!bot) return available.canCheck ? { type: 'check' } : { type: 'fold' };
 
-  const personality = getBotPersonality(bot.name || bot.id);
-  const primaryOpponentId = findPrimaryOpponentId(state, botId);
+  const personality = training ? { ...BOT_PERSONALITY_PROFILES[0], aggression: 0, gtoDiscipline: 1 }
+    : getBotPersonality(bot.name || bot.id);
+  const { raises: streetRaises, bettor } = streetAggression(state);
+  const primaryOpponentId = bettor && bettor !== botId ? bettor : findPrimaryOpponentId(state, botId);
   const exploit: ExploitPlan = profiler
     ? profiler.buildExploitPlan(primaryOpponentId)
     : NEUTRAL_EXPLOIT_PLAN;
   const r = rng();
-  const streetRaises = countStreetRaises(state);
   const activeOpponents = Math.max(
     1,
     state.players.filter((p) => p.inHand && !p.folded && p.id !== bot.id).length
   );
   const inHandCount = state.players.filter((p) => p.inHand).length;
-  const isHeadsUp = inHandCount <= 2 || activeOpponents === 1;
+  const isHeadsUp = inHandCount <= 2;
   const position = resolveGtoPosition(state, bot.seatIndex);
 
   const tableEffectiveStack = Math.min(
@@ -789,9 +782,15 @@ export function chooseBotAction(
     return snapBet(desired);
   };
 
+  const callAmt = available.callAmount;
+  const cap = bot.totalContributed + callAmt;
+  const excess = state.players.reduce((sum, p) => sum + Math.max(0, p.totalContributed - cap), 0)
+    + (state.deadContributions ?? []).reduce((sum, chips) => sum + Math.max(0, chips - cap), 0);
+  const contestablePot = Math.max(1, state.pot - excess);
+
   // --- PHASE 1: PREFLOP GTO MATRIX ENGINE ---
   if (state.phase === 'preflop' || state.communityCards.length === 0) {
-    const { callersCount, deadLimpersCount, preflopRaisesCount, openerId, openTo, previousRaiseTo, lastRaiserId } =
+    const { callersCount, deadLimpersCount, preflopRaisesCount, openTo, previousRaiseTo, lastRaiserId } =
       countPreflopCallersAndLimpers(state, bot.id);
     const facingRaises = state.currentBet <= state.bigBlind ? 0 : Math.max(1, preflopRaisesCount);
     const facingBetBB = state.currentBet / Math.max(1, state.bigBlind);
@@ -806,9 +805,21 @@ export function chooseBotAction(
     const clockwise = [...postflopOrder.filter(i => i > state.dealerSeatIndex),
       ...postflopOrder.filter(i => i <= state.dealerSeatIndex)];
     const inPosition = raiser ? clockwise.indexOf(bot.seatIndex) > clockwise.indexOf(raiser.seatIndex) : false;
-    const priceDefense = effectiveStackBB > 15 && facingRaises >= 1 && !!raiser;
+    // The blueprint already prices small heads-up BB defenses and oversized jams.
+    const blueprintPrices = (facingRaises === 1 && (facingBetBB >= 14 ||
+      (isHeadsUp && position === 'BB' && facingBetBB <= 3.5))) ||
+      (facingRaises === 2 && facingBetBB >= 30);
+    const priceDefense = effectiveStackBB > 15 && facingRaises >= 1 && !!raiser &&
+      available.canRaise && !training && !blueprintPrices;
 
+    const coldFacingThreeBet = facingRaises === 2 && !state.currentHandActions.some(
+      (a) => a.street === 'preflop' && a.playerId === botId && a.actionType !== 'blind'
+    );
     const gtoMix = getGtoPreflopMix({
+      coldFacingThreeBet,
+      activeOpponents,
+      potOddsPct: Number((100 * callAmt / (contestablePot + callAmt)).toFixed(1)),
+      canRaise: available.canRaise,
       holeCards: bot.holeCards,
       position,
       facingRaises,
@@ -818,6 +829,12 @@ export function chooseBotAction(
       canCheck: available.canCheck,
     });
 
+    // A jam or an incomplete raise can close the action. Skip all squeeze adjustments.
+    if (!available.canRaise) {
+      if (available.canCheck) return { type: 'check' };
+      return available.canCall && r < gtoMix.call ? { type: 'call' } : { type: 'fold' };
+    }
+
     const dev = 1 - personality.gtoDiscipline;
     let raiseFreq = gtoMix.raise;
     let callFreq = gtoMix.call;
@@ -825,7 +842,7 @@ export function chooseBotAction(
     const preStrength = evaluatePreflopStrength(bot.holeCards);
     const limpersCount = facingRaises === 0 ? deadLimpersCount : 0;
 
-    if (raiseFreq > 0 || (facingRaises === 0 && personality.looseness > 0.04)) {
+    if (raiseFreq > 0 && raiseFreq < 1) {
       raiseFreq = Math.max(0, Math.min(1, raiseFreq + personality.aggression * (0.35 + dev)));
     }
 
@@ -853,7 +870,7 @@ export function chooseBotAction(
     if (facingRaises === 0) {
       if (limpersCount > 0 && preStrength >= 0.46) {
         raiseFreq = Math.max(0, Math.min(1, raiseFreq + 0.16 + exploit.isoLimpBonus));
-      } else if (preStrength >= 0.34) {
+      } else if (raiseFreq > 0 && raiseFreq < 1 && preStrength >= 0.34) {
         raiseFreq = Math.max(0, Math.min(1, raiseFreq + exploit.preflopOpenDelta));
       }
     } else if (facingRaises === 1) {
@@ -918,7 +935,7 @@ export function chooseBotAction(
       }
     }
 
-    if (callFreq > 0 || (facingRaises === 0 && personality.looseness > 0.05)) {
+    if (callFreq > 0 && callFreq < 1) {
       callFreq = Math.max(
         0,
         Math.min(1 - raiseFreq, callFreq + personality.looseness * (0.45 + dev))
@@ -930,43 +947,25 @@ export function chooseBotAction(
       raiseFreq = 0;
     }
 
-    const callAmount = available.callAmount;
-    const eligibleCap = bot.totalContributed + callAmount;
-    const excess = state.players.reduce((sum, p) => sum + Math.max(0, p.totalContributed - eligibleCap), 0)
-      + (state.deadContributions ?? []).reduce((sum, chips) => sum + Math.max(0, chips - eligibleCap), 0);
-    const potAfterCall = Math.max(1, state.pot + callAmount - excess);
+    const potAfterCall = contestablePot + callAmt;
     if (priceDefense) {
-      const read = profiler?.getOpponentRead(raiser.id);
+
       const raiserPosition = resolveGtoPosition(state, raiser.seatIndex);
       const positionPressure = raiserPosition === 'UTG' ? .10 : raiserPosition === 'HJ' ? .05 : 0;
-      const profilePressure = read ? read.confidence * Math.max(-.12, Math.min(.12, .20 - read.pfrRate)) : 0;
+      const profilePressure = profiler?.readPressure?.(raiser.id) ?? 0;
       const mix = pricePreflopDefense({
         key, raise: raiseFreq, call: callFreq, style: personality.name,
         facingOpen: facingRaises === 1, raiseToBB: facingBetBB, openToBB: (facingRaises >= 3 ? previousRaiseTo : openTo) / state.bigBlind,
         facingFourBet: facingRaises >= 3,
         extraPressure: positionPressure + profilePressure + Math.min(3, pendingOpponents) * .045,
-        potOdds: callAmount / potAfterCall,
-        spr: Math.max(0, effectiveStack - bot.currentBet - callAmount) / potAfterCall,
-        inPosition, cold: facingRaises === 2 && openerId !== botId,
+        potOdds: callAmt / potAfterCall,
+        spr: Math.max(0, effectiveStack - bot.currentBet - callAmt) / potAfterCall,
+        inPosition, cold: coldFacingThreeBet,
       });
       raiseFreq = mix.raise;
       callFreq = mix.call;
     }
-    if (!available.canRaise || !liveOpponents.length) {
-      // Price calls independently when a raise cannot be contested.
-      if (key === 'AA' || key === 'KK') callFreq = 1;
-      else if (['QQ', 'AKs', 'AKo'].includes(key)) {
-        callFreq = Math.max(callFreq, Math.max(0, 1 - callAmount / potAfterCall));
-      }
-      raiseFreq = 0;
-    }
-
-    if (facingRaises === 2 && openerId !== botId && !SQUEEZE_CORE_VALUE.has(key)) {
-      // Cold four-bets risk both the opener and the three-bettor continuing.
-      const blockerCandidate = SQUEEZE_BLOCKER_BLUFF.has(key) && effectiveStackBB >= 55;
-      raiseFreq *= blockerCandidate ? .45 : .15;
-    }
-    if (available.canRaise && r < raiseFreq) {
+    if (r < raiseFreq) {
       if (
         effectiveStackBB <= 15 ||
         facingRaises >= 3 ||
@@ -1013,9 +1012,8 @@ export function chooseBotAction(
       return { type: 'call' };
     }
 
-    const callAmt = available.callAmount;
     const potOdds = callAmt / potAfterCall;
-    if (available.canCall && potOdds <= 0.14 && preStrength >= 0.35) {
+    if (!coldFacingThreeBet && available.canCall && potOdds <= 0.14 && preStrength >= 0.35) {
       return { type: 'call' };
     }
 
@@ -1024,44 +1022,66 @@ export function chooseBotAction(
 
   // --- PHASE 2: POSTFLOP GTO SOLVER HEURISTICS + MONTE CARLO EQUITY ---
   const board = state.communityCards;
-  const texture = analyzeBoardTexture(board);
-  const blockers = evaluateBlockers(bot.holeCards, board, texture);
-  const drawBonus = estimateDrawBonus(bot.holeCards, board);
-  const heuristicStrength = evaluatePostflopStrength(bot.holeCards, board);
-
-  const callAmt = available.canCall ? available.callAmount : 0;
-  const potBeforeBet = Math.max(1, state.pot - callAmt);
-  const betFractionOfPot = callAmt / potBeforeBet;
-
-  const villainTightness =
-    callAmt === 0
-      ? 0.22
-      : Math.min(0.75, 0.25 + streetRaises * 0.15 + Math.min(0.28, betFractionOfPot * 0.22));
-
-  const mcSeed =
-    ((state.handNumber + 1) * 2654435761) ^
-    (bot.seatIndex * 97531) ^
-    (board.length * 1337) ^
-    Math.floor(r * 0x7fffffff);
-  const mcEquity = estimatePostflopEquity({
-    holeCards: bot.holeCards,
-    board,
-    opponentCount: activeOpponents,
-    villainTightness,
-    iterations: 140,
-    rng: createSeededRng(mcSeed),
-  });
-
-  const effectiveEquity = Math.max(
-    0.04,
-    Math.min(0.99, mcEquity * 0.65 + heuristicStrength * 0.35)
-  );
-
+  const { lastRaiserId } = countPreflopCallersAndLimpers(state, botId);
+  const isPfa = lastRaiserId === botId;
+  const pfa = state.players.find(p => p.id === lastRaiserId && !p.folded && !p.allIn);
   const posRatio = computePositionRatio(state, bot.seatIndex);
-  const inPosition = posRatio >= 0.6;
-  const isPfa = wasPreflopAggressor(state, bot.id);
+  const inPosition = posRatio === 1;
+  const isDonkSpot = state.phase === 'flop' && available.canCheck && !!pfa &&
+    posRatio < computePositionRatio(state, pfa.seatIndex);
+  const checkedBeforeBet = bot.currentBet === 0 && state.currentHandActions.some(a =>
+    a.street === state.phase && a.playerId === botId && a.actionType === 'check');
+  const strategy = postflopStrategy({
+    tilt,
+    holeCards: bot.holeCards, board, pot: contestablePot, toCall: callAmt,
+    raises: streetRaises, heroIsPfa: isPfa, stackBehind: tableEffectiveStack - bot.currentBet,
+    canRaise: available.canRaise, checkedBeforeBet, activeOpponents, inPosition, isDonkSpot,
+    bigBlind: state.bigBlind,
+    ...opponentLines(resolveSeatPositions(state), botId, state.currentHandActions, state.phase, state.bigBlind,
+      Math.min(bot.chips + bot.totalContributed, Math.max(...state.players
+        .filter(p => p.inHand && !p.folded && p.id !== botId)
+        .map(p => p.chips + p.totalContributed))) / state.bigBlind),
+    priorBarrels: priorBarrels(state.currentPotTimeline, state.phase, bettor),
+  });
+  onStrategy?.(strategy);
+  if (strategy.cfr) {
+    const { actions } = strategy.cfr;
+    const best = Math.max(...actions.map(a => a.evChips));
+    // Within a narrow EV band, prefer direct value with unbeatable hands
+    // and let a reliable read shift the bet/check balance.
+    const value = !training && strategy.guarantee === 'unbeatable';
+    const weights = actions.map(a => {
+      if (a.key !== 'raise') return a.frequency;
+      if (value && best - a.evChips <= 0.04 * contestablePot) {
+        return Math.max(a.frequency, 140 * exploit.valueSizeMult);
+      }
+      return a.frequency * (strategy.equity >= 0.7 ? exploit.valueSizeMult : exploit.bluffFreqMult);
+    });
+    let roll = r * weights.reduce((s, w) => s + w, 0);
+    let chosen = actions[actions.length - 1];
+    for (let i = 0; i < actions.length; i++) {
+      if (weights[i] > 0) chosen = actions[i];
+      roll -= weights[i];
+      if (roll < 0) {
+        chosen = actions[i];
+        break;
+      }
+    }
+    if (chosen.key !== 'raise') return { type: chosen.key };
+    const target = Math.min(available.maxRaiseTo, Math.max(available.minRaiseTo, bot.currentBet + chosen.amount));
+    return { type: 'raise', amount: target };
+  }
+  const { mix, texture, blockers, equity: effectiveEquity } = strategy;
+  if (training) {
+    if (available.canRaise && r * 100 < mix.raise) {
+      return { type: 'raise', amount: pickPotSizedBet(strategy.betPct / 100) };
+    }
+    if (available.canCheck) return { type: 'check' };
+    return { type: available.canCall && r * 100 < mix.raise + mix.call ? 'call' : 'fold' };
+  }
+  const drawBonus = estimateDrawBonus(bot.holeCards, board);
   const streetsLeft = state.phase === 'flop' ? 3 : state.phase === 'turn' ? 2 : 1;
-  const spr = bot.chips / Math.max(1, state.pot);
+  const spr = tableEffectiveStack / Math.max(1, state.pot);
   const geoFrac = computeGeometricBetFraction(state.pot, tableEffectiveStack, streetsLeft);
   const { rangeAdv, nutAdv } = computeBoardRangeAdvantage({
     board,
@@ -1072,15 +1092,18 @@ export function chooseBotAction(
 
   if (available.canCheck) {
     if (!available.canRaise) return { type: 'check' };
+    if (isDonkSpot) {
+      return r < mix.raise / 100 ? { type: 'raise', amount: pickPotSizedBet(0.33) } : { type: 'check' };
+    }
 
     const rangeCbetSpot =
       state.phase === 'flop' &&
       isPfa &&
-      activeOpponents <= 2 &&
+      activeOpponents === 1 &&
       (texture.isDryHighBoard || rangeAdv >= 0.09) &&
       streetRaises === 0;
 
-    if (rangeCbetSpot) {
+    if (rangeCbetSpot && !strategy.weakPair) {
       const advBoost = Math.max(-0.08, Math.min(0.14, rangeAdv * 0.65));
       const rangeBetFreq =
         effectiveEquity >= 0.58
@@ -1103,11 +1126,11 @@ export function chooseBotAction(
       state.phase === 'turn' &&
       isPfa &&
       streetRaises === 0 &&
-      activeOpponents <= 2 &&
+      activeOpponents === 1 &&
       !flopCheckedThrough(state) &&
       isTurnScareCard(board, texture)
     ) {
-      if (effectiveEquity >= 0.62 + exploit.valueThresholdDelta) {
+      if (!strategy.weakPair && effectiveEquity >= 0.62 + exploit.valueThresholdDelta) {
         const barrelMult = Math.min(1.25, Math.max(0.62, geoFrac) * exploit.valueSizeMult);
         return { type: 'raise', amount: pickPotSizedBet(barrelMult) };
       }
@@ -1125,10 +1148,10 @@ export function chooseBotAction(
       state.phase === 'turn' &&
       streetRaises === 0 &&
       flopCheckedThrough(state) &&
-      activeOpponents <= 2
+      activeOpponents === 1
     ) {
       const probeThreshold = 0.56 + exploit.valueThresholdDelta;
-      if (effectiveEquity >= probeThreshold) {
+      if (!strategy.weakPair && effectiveEquity >= probeThreshold) {
         return { type: 'raise', amount: pickPotSizedBet(Math.min(0.9, 0.58 * exploit.valueSizeMult)) };
       }
       if (
@@ -1139,173 +1162,32 @@ export function chooseBotAction(
       }
     }
 
-    if (state.phase === 'river') {
-      const valueThreshold = Math.max(
-        0.54,
-        (activeOpponents === 1 ? 0.68 : 0.74) + exploit.valueThresholdDelta
-      );
-      if (effectiveEquity >= valueThreshold) {
-        // Nut advantage supports polarized overbets (up to 1.35x pot) on river
-        const polarOverbet = effectiveEquity >= 0.9 && nutAdv >= 0.08 && spr >= 1.2;
-        const baseMult = polarOverbet
-          ? Math.min(1.35, Math.max(1.05, geoFrac))
-          : effectiveEquity >= 0.88
-            ? Math.min(1.25, Math.max(0.75, geoFrac))
-            : effectiveEquity >= 0.78
-              ? 0.66
-              : 0.45;
-        const exploitedMult = Math.min(1.5, Math.max(0.35, baseMult * exploit.valueSizeMult));
-        return { type: 'raise', amount: pickPotSizedBet(exploitedMult) };
-      }
-      if (
-        effectiveEquity <= 0.24 &&
-        blockers.bluffScore >= 0.45 &&
-        !(exploit.targetArchetype === 'calling_station' && exploit.rnrWeight >= 0.45)
-      ) {
-        const bluffSize = nutAdv >= 0.08 ? 1.0 : 0.75;
-        const gtoBluffAlpha = computeOptimalBluffRatio(bluffSize * state.pot, state.pot);
-        const bluffChance = Math.min(
-          0.52,
-          gtoBluffAlpha * blockers.bluffScore * (1 + personality.aggression) * exploit.bluffFreqMult
-        );
-        if (r < bluffChance) {
-          return { type: 'raise', amount: pickPotSizedBet(bluffSize) };
-        }
-      }
-      return { type: 'check' };
-    }
+    const valueBet = strategy.strongMade || (!strategy.weakPair && !strategy.strongDraw && effectiveEquity >= 0.67);
+    const trap = !inPosition && valueBet ? exploit.trapSlowplayBonus : 0;
+    const scale = valueBet ? 1 - exploit.valueThresholdDelta : exploit.bluffFreqMult;
+    const chance = Math.min(0.98, mix.raise / 100 * (1 + personality.aggression) * scale - trap);
+    if (r >= chance || (strategy.bluff && exploit.targetArchetype === 'calling_station')) return { type: 'check' };
 
-    const valueThreshold = Math.max(
-      0.52,
-      (activeOpponents === 1 ? 0.62 : 0.68) - personality.aggression * 0.35 + exploit.valueThresholdDelta
-    );
-    if (effectiveEquity >= valueThreshold) {
-      // Trap/slowplay monsters more often against maniacs who will barrel off into us
-      const trapChance =
-        effectiveEquity >= 0.88 && texture.wetness < 0.32
-          ? (inPosition ? 0.12 : 0.08) + exploit.trapSlowplayBonus
-          : 0;
-      if (trapChance > 0 && r < Math.min(0.55, trapChance)) {
-        return { type: 'check' };
-      }
-      const baseMult =
-        texture.wetness >= 0.5
-          ? 0.72
-          : spr <= 2.5
-            ? Math.min(1.0, geoFrac)
-            : effectiveEquity >= 0.82
-              ? 0.66
-              : 0.45;
-      return {
-        type: 'raise',
-        amount: pickPotSizedBet(Math.min(1.3, baseMult * exploit.valueSizeMult)),
-      };
-    }
-
-    if (drawBonus >= 0.1 && streetRaises === 0) {
-      const semiBluffFreq = Math.min(
-        0.92,
-        ((drawBonus >= 0.16 ? 0.72 : 0.48) +
-          (inPosition ? 0.08 : 0) +
-          personality.aggression * 0.5) *
-          Math.max(0.55, exploit.bluffFreqMult)
-      );
-      if (r < semiBluffFreq) {
-        return { type: 'raise', amount: pickPotSizedBet(texture.wetness >= 0.45 ? 0.66 : 0.5) };
-      }
-    }
-
-    if (
-      streetRaises === 0 &&
-      inPosition &&
-      effectiveEquity <= 0.32 &&
-      blockers.bluffScore >= 0.45 &&
-      r < Math.min(0.45, personality.bluffRate * 0.85 * exploit.bluffFreqMult)
-    ) {
-      return { type: 'raise', amount: pickPotSizedBet(0.45) };
-    }
-
-    return { type: 'check' };
+    const overbet = state.phase === 'river' && effectiveEquity >= 0.9 && nutAdv >= 0.08 && spr >= 1.2;
+    const fraction = overbet ? Math.min(1.35, Math.max(1.05, geoFrac))
+      : strategy.weakPair ? 0.33 : strategy.betPct / 100;
+    return { type: 'raise', amount: pickPotSizedBet(fraction * (valueBet ? exploit.valueSizeMult : 1)) };
   }
 
-  const potOdds = callAmt / Math.max(1, state.pot + callAmt);
-  const mdf = computeMdf(potBeforeBet, callAmt);
-  const stackCommitment = callAmt / Math.max(1, bot.chips + callAmt);
-  const raiseCapReached = streetRaises >= 3 && effectiveEquity < 0.9;
-
-  const raiseThreshold =
-    (state.phase === 'river' ? 0.84 : 0.78) -
-    personality.aggression * 0.3 +
-    exploit.valueThresholdDelta * 0.6;
-  if (available.canRaise && !raiseCapReached && effectiveEquity >= raiseThreshold) {
-    if (effectiveEquity >= 0.9 && (stackCommitment >= 0.45 || spr <= 1.8)) {
-      return { type: 'raise', amount: available.maxRaiseTo };
-    }
-    const raiseFreq = effectiveEquity >= 0.88 ? 0.92 : 0.62 + personality.aggression;
-    if (r < raiseFreq) {
-      const mult =
-        (state.phase === 'river' ? 0.75 : texture.wetness >= 0.45 ? 0.75 : 0.58) *
-        Math.min(1.25, exploit.valueSizeMult);
-      return { type: 'raise', amount: pickPotSizedBet(mult) };
-    }
+  // Sample the same conditional branches as the review. Profile adjustments are
+  // limited to viable actions and cannot introduce a raise into a closed pot.
+  const raiseCap = streetRaises >= 3 && effectiveEquity < 0.9;
+  const raiseScale = strategy.strongMade ? 1 : exploit.bluffFreqMult;
+  const extra = checkedBeforeBet && strategy.strongDraw ? exploit.floatCheckRaiseBonus : 0;
+  const raiseChance = !available.canRaise || raiseCap || !mix.raise ? 0
+    : Math.min(0.98, mix.raise / 100 * raiseScale * (1 + personality.aggression) + extra);
+  if (r < raiseChance) {
+    if (effectiveEquity >= 0.9 && spr <= 1.8) return { type: 'raise', amount: available.maxRaiseTo };
+    return { type: 'raise', amount: pickPotSizedBet((texture.wetness >= 0.45 ? 0.75 : 0.58) * exploit.valueSizeMult) };
   }
-
-  // Semi-bluff raise & anti-C-bet-spammer check-raise counter
-  const cbetCounterTrigger =
-    state.phase === 'flop' &&
-    !inPosition &&
-    streetRaises === 1 &&
-    exploit.floatCheckRaiseBonus > 0.08 &&
-    (drawBonus >= 0.06 || blockers.bluffScore >= 0.45 || effectiveEquity >= 0.42);
-  if (
-    available.canRaise &&
-    !raiseCapReached &&
-    state.phase !== 'river' &&
-    streetRaises <= 1 &&
-    stackCommitment < 0.45 &&
-    ((drawBonus >= 0.16 &&
-      r <
-        (0.24 + personality.bluffRate * 0.6 + (blockers.hasNutFlushBlocker ? 0.12 : 0)) *
-          Math.max(0.45, exploit.bluffFreqMult)) ||
-      (cbetCounterTrigger && r < exploit.floatCheckRaiseBonus))
-  ) {
-    return { type: 'raise', amount: pickPotSizedBet(0.72) };
-  }
-
-  const impliedOddsCredit = state.phase === 'river' ? 0 : Math.min(0.08, drawBonus * 0.38);
-  const mdfShift = (0.6 - mdf) * 0.1;
-  const blockerCallCredit =
-    state.phase === 'river' && (blockers.hasNutFlushBlocker || blockers.hasTopCardBlocker)
-      ? 0.035
-      : 0;
-  const multiwayExtra = activeOpponents > 1 ? Math.min(0.07, (activeOpponents - 1) * 0.035) : 0;
-
-  const requiredEquity = Math.max(
-    0.1,
-    Math.min(
-      0.8,
-      potOdds +
-        0.02 +
-        mdfShift +
-        multiwayExtra +
-        exploit.callRequiredEquityDelta -
-        impliedOddsCredit -
-        blockerCallCredit -
-        personality.looseness * 0.55 -
-        (inPosition ? 0.015 : 0)
-    )
-  );
-
-  if (effectiveEquity >= requiredEquity) {
-    return { type: 'call' };
-  }
-
-  if (
-    effectiveEquity >= requiredEquity - 0.03 &&
-    r < 0.35 + Math.max(0, personality.looseness) - exploit.callRequiredEquityDelta
-  ) {
-    return { type: 'call' };
-  }
-
-  return { type: 'fold' };
+  const adjustment = Math.max(-0.12, Math.min(0.12, personality.looseness - exploit.callRequiredEquityDelta));
+  const continueChance = (mix.raise + mix.call) / 100;
+  if (strategy.guarantee) return { type: 'call' };
+  const adjusted = continueChance === 0 || continueChance === 1 ? continueChance : continueChance + adjustment;
+  return available.canCall && r < adjusted ? { type: 'call' } : { type: 'fold' };
 }

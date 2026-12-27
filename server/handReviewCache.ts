@@ -1,25 +1,33 @@
 import { createHash } from 'node:crypto';
-import { generateHandReview } from './handReview';
+import { solveReview } from './reviewQueue';
+import { buildSessionProfileContext, generateHandReview } from './handReview';
 
 type Params = Parameters<typeof generateHandReview>[0];
-/** Bounded, per-room cache. Keys include sanitized cards, hero identity and current profiler reads. */
+type Report = ReturnType<typeof generateHandReview>;
+
+/** Only sanitized, hand-specific inputs enter the scoring cache. Live reads are attached afterwards. */
 export class HandReviewCache {
-  private entries = new Map<string, ReturnType<typeof generateHandReview>>();
+  private entries = new Map<string, Promise<Report>>();
   constructor(private readonly capacity = 128) {}
 
-  get(params: Params): ReturnType<typeof generateHandReview> {
+  async get(params: Params): Promise<Report> {
     const { record, heroId, startingChips, profiler } = params;
-    const reads = profiler ? record.players.map(p => profiler.getOpponentRead(p.id)) : null;
-    const key = createHash('sha256').update(JSON.stringify({ record, heroId, startingChips, reads })).digest('hex');
-    if (this.entries.has(key)) {
-      const report = this.entries.get(key)!;
-      this.entries.delete(key);
-      this.entries.set(key, report);
-      return report;
-    }
-    const report = generateHandReview(params);
-    this.entries.set(key, report);
+    const job = { record, heroId, startingChips };
+    const key = createHash('sha256').update(JSON.stringify(job)).digest('hex');
+    const existing = this.entries.get(key);
+    const result = existing ?? solveReview(job);
+    this.entries.delete(key);
+    this.entries.set(key, result);
     while (this.entries.size > this.capacity) this.entries.delete(this.entries.keys().next().value!);
-    return report;
+    let report: Report;
+    try { report = await result; } catch (error) {
+      if (this.entries.get(key) === result) this.entries.delete(key);
+      throw error;
+    }
+    if (!report || !profiler) return report;
+    const decisions = report.streets.flatMap(street => street.heroDecisions);
+    const context = buildSessionProfileContext(record, heroId, decisions, profiler);
+    return { ...report, sessionProfileContext: context,
+      lessonsLearned: [...report.lessonsLearned, ...(context?.exploitativeNotes ?? []).slice(0, 1)].slice(0, 4) };
   }
 }

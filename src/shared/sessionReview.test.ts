@@ -255,3 +255,14 @@ test('bookmark updates from summary alone match full report rebuilds', async () 
     assert.deepEqual(summary, buildSessionReviewSummary({ reports, bookmarkedHandNumbers: bookmarks }));
   }
 });
+
+test('an unpriced river size is excluded from accuracy and mistakes', () => {
+  const s = buildSessionReviewSummary({ reports: [makeMockReport({
+    handNumber: 1, netChips: 10, verdicts: [
+      { street: 'flop', verdict: 'optimal' }, { street: 'river', verdict: 'unpriced' },
+    ],
+  })] });
+  assert.equal(s.totalDecisions, 1);
+  assert.equal(s.decisionAccuracyPct, 100);
+  assert.equal(s.mistakeDecisions, 0);
+});

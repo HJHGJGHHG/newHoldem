@@ -275,6 +275,10 @@ test('buildGtoSpotWorkbench builds complete GTO + Exploit payload and respects b
   assert.equal(wb.heroCanonicalHand, 'AQo');
   assert.ok(wb.blockers.some((b) => b.id === 'nut-flush-blocker'));
   assert.ok((wb.exploit?.evGainBB ?? 0) > 0);
+  const unchanged = buildGtoSpotWorkbench({ report, decision, observedDeviationPct: 0 });
+  assert.equal(unchanged.exploit?.evGainBB, 0);
+  assert.equal(unchanged.evLossBB, null);
+  assert.equal(unchanged.evGrade, 'unavailable');
 
   // Passthrough verification for Claude's future backend
   const fakeBackend = { ...wb, source: 'texassolver' as const };
@@ -404,4 +408,26 @@ test('position and scenario change ranges, and BB versus limp permits check inst
   assert.equal(bb.find(cell => cell.hand === '72o')?.check, 100);
   assert.notDeepEqual(buildPreflopReference('SB', 0, true), buildPreflopReference('SB', 0, false));
   assert.notDeepEqual(btn, buildPreflopReference('BTN', 1, false));
+});
+
+test('blocker notes count public combinations and do not turn a river suit into a missed turn draw', () => {
+  const ace = { rank: 14, suit: 'spades' } as const;
+  const jack = { rank: 11, suit: 'hearts' } as const;
+  const aa = analyzeHeroBlockers([ace, { rank: 14, suit: 'clubs' }], [], 'preflop')[0];
+  assert.equal(aa.cardRemovalPct, 46); // 13 of C(8,2)
+  assert.match(aa.detail, /28.*15/);
+  assert.doesNotMatch(aa.detail, /3-Bet|4-Bet/);
+  const board = [
+    { rank: 13, suit: 'spades' }, { rank: 7, suit: 'hearts' }, { rank: 3, suit: 'spades' },
+    { rank: 8, suit: 'clubs' }, { rank: 2, suit: 'hearts' },
+  ] as const;
+  const missed = analyzeHeroBlockers([ace, jack], [...board], 'river').filter(b => b.id.startsWith('missed-'));
+  assert.equal(missed.length, 1);
+  assert.equal(missed[0].cardRemovalPct, 18); // 10 of C(11,2)
+  const nut = analyzeHeroBlockers([ace, jack], [...board.slice(0, 4), { rank: 2, suit: 'spades' }], 'river');
+  assert.equal(nut.find(b => b.id === 'nut-flush-blocker')!.cardRemovalPct, 100);
+  const straight = analyzeHeroBlockers([ace, jack], [
+    { rank: 2, suit: 'clubs' }, { rank: 3, suit: 'hearts' }, { rank: 4, suit: 'diamonds' },
+  ], 'flop').find(b => b.id === 'straight-key-blocker');
+  assert.equal(straight?.cardRemovalPct, 13); // A5 and 56, four of 32 combos removed
 });

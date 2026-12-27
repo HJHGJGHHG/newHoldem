@@ -4,7 +4,7 @@ import { HandReviewCache } from './handReviewCache';
 import { SessionOpponentProfiler } from './opponentProfiler';
 import { addPlayerToTable, applyPlayerAction, createTableState, startNewHand } from '../src/shared/pokerEngine';
 
-test('cached reports segregate hidden cards and invalidate when records or profiler change', () => {
+test('cached reports segregate hidden cards and reuse scoring when only current reads change', async () => {
   const table = createTableState('CACHE', 10, 20, 2000);
   addPlayerToTable(table, { id: 'a', name: 'A', chips: 2000 });
   addPlayerToTable(table, { id: 'b', name: 'B', chips: 2000 });
@@ -13,18 +13,21 @@ test('cached reports segregate hidden cards and invalidate when records or profi
   const record = table.handHistory[0];
   const profiler = new SessionOpponentProfiler();
   const cache = new HandReviewCache(2);
-  const params = { record, heroId: 'a', startingChips: 2000, profiler };
-  const report = cache.get(params)!;
+  const params = { record, heroId: 'a', startingChips: 2000 };
+  const report = await cache.get(params);
+  assert.ok(report);
   assert.ok(report.heroHoleCards);
-  assert.strictEqual(cache.get(params), report);
+  assert.strictEqual(await cache.get(params), report);
   const hiddenRecord = { ...record, players: record.players.map(p => ({ ...p, holeCards: null })) };
-  const hidden = cache.get({ ...params, record: hiddenRecord })!;
+  const hidden = await cache.get({ ...params, record: hiddenRecord });
+  assert.ok(hidden);
   assert.equal(hidden.heroHoleCards, null);
   assert.notStrictEqual(hidden, report);
-  assert.strictEqual(cache.get(params), report);
+  assert.strictEqual(await cache.get(params), report);
   profiler.observeHandEnd(table);
-  assert.notStrictEqual(cache.get(params), report);
-  const changed = cache.get({ ...params, record: { ...record, pot: record.pot + 20 } });
+  assert.strictEqual(await cache.get(params), report);
+  assert.deepEqual((await cache.get({ ...params, profiler }))?.streets, report.streets);
+  const changed = await cache.get({ ...params, record: { ...record, pot: record.pot + 20 } });
   assert.notStrictEqual(changed, report);
-  assert.notStrictEqual(cache.get({ ...params, record: hiddenRecord }), hidden, 'LRU must evict old entries');
+  assert.notStrictEqual(await cache.get({ ...params, record: hiddenRecord }), hidden, 'LRU must evict old entries');
 });

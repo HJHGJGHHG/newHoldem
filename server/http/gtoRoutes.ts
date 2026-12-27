@@ -2,7 +2,8 @@ import type express from 'express';
 import { BOT_PERSONALITY_PROFILES } from '../botAi';
 import { evaluateGtoSpotWithCoach, type GtoCoachRequest } from '../gtoCoach';
 import { auditSessionGtoLeaks, solveGtoSpotServer, solveNodeLockServer } from '../gtoSolver';
-import { generateHandReview } from '../handReview';
+import type { HandReviewCache } from '../handReviewCache';
+import type { generateHandReview } from '../handReview';
 import type { EmailAuthStore } from '../authStore';
 import type { LeaderboardStore } from '../leaderboard';
 import type { SessionOpponentProfiler } from '../opponentProfiler';
@@ -23,6 +24,7 @@ export interface RegisterGtoRoutesDeps {
   getClientIp: (req: express.Request) => string;
   extractBearerToken: (req: express.Request) => string | null;
   normalizeRoomId: (raw?: string) => string;
+  getReviewCache: (room: GtoRouteRoomView) => HandReviewCache;
   getRoom: (roomId: string) => GtoRouteRoomView | undefined;
   gtoEvalLimiter: SlidingWindowRateLimiter;
   personaAiLimiter: SlidingWindowRateLimiter;
@@ -142,7 +144,8 @@ export function registerGtoAndPersonaRoutes(deps: RegisterGtoRoutesDeps): void {
     });
   });
 
-  app.post('/api/gto/session-audit', (req, res) => {
+  app.post('/api/gto/session-audit', async (req, res, next) => {
+    try {
     const ip = getClientIp(req);
     const rate = gtoEvalLimiter.consume(ip);
     if (!rate.allowed) {
@@ -215,7 +218,8 @@ export function registerGtoAndPersonaRoutes(deps: RegisterGtoRoutesDeps): void {
                 : null,
         })),
       };
-      const rep = generateHandReview({
+      if (res.destroyed) return;
+      const rep = await deps.getReviewCache(ctx).get({
         record: safeRecord,
         heroId: playerId,
         startingChips: ctx.state.startingChips,
@@ -225,6 +229,7 @@ export function registerGtoAndPersonaRoutes(deps: RegisterGtoRoutesDeps): void {
     }
 
     res.json(auditSessionGtoLeaks(reports));
+    } catch (error) { next(error); }
   });
 
   app.get('/api/rooms/:roomId/opponent-profiles', (req, res) => {

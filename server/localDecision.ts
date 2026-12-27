@@ -1,0 +1,45 @@
+import { chooseBotAction } from './botAi';
+import { NEUTRAL_EXPLOIT_PLAN, type ExploitPlan, type SessionOpponentProfiler } from './opponentProfiler';
+import type { RangeTilt } from './gtoRanges';
+import type { TableState, PlayerAction } from '../src/shared/types';
+import type { postflopStrategy } from './postflopStrategy';
+
+export interface LocalTask {
+  state: TableState;
+  id: string;
+  roll: number;
+  plans: [string, ExploitPlan][];
+  pressures?: Record<string, number>;
+  tilt?: RangeTilt;
+  training?: boolean;
+}
+export interface LocalResult {
+  action: PlayerAction;
+  strategy?: ReturnType<typeof postflopStrategy>;
+}
+
+// A worker gets a decision snapshot, never the remaining deck, hidden
+// opponent cards, old hand reports or a mutable reference to a live table.
+export function localTask(state: TableState, id: string, roll: number, profiler?: SessionOpponentProfiler): LocalTask {
+  const visible: TableState = {
+    ...state, deck: [], winners: [], handHistory: [], actionLog: [], playerStats: {},
+    players: state.players.map(p => p.id === id ? { ...p } : { ...p, name: '', holeCards: [] }),
+    currentHandActions: state.currentHandActions.map(a => ({...a, playerName: ''})),
+    currentPotTimeline: state.currentPotTimeline.slice(),
+  };
+  const pressures = Object.fromEntries(state.players.filter(p => p.id !== id && !p.folded).map(p => {
+    const read = profiler?.getOpponentRead(p.id);
+    return [p.id, read ? read.confidence * Math.max(-.12, Math.min(.12, .20 - read.pfrRate)) : 0];
+  }));
+  return { state: visible, id, roll, pressures, plans: profiler ? state.players.filter(p => p.id !== id && !p.folded)
+    .map(p => [p.id, profiler.buildExploitPlan(p.id)]) : [] };
+}
+
+export function runLocal(task: LocalTask): LocalResult {
+  const plans = new Map(task.plans);
+  let strategy: LocalResult['strategy'];
+  const action = chooseBotAction(task.state, task.id, () => task.roll,
+    { readPressure: id => task.pressures?.[id] ?? 0, buildExploitPlan: id => id && plans.get(id) || NEUTRAL_EXPLOIT_PLAN },
+    s => { strategy = s; }, task.tilt, task.training);
+  return { action, strategy };
+}

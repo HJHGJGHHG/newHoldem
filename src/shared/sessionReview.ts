@@ -1,5 +1,4 @@
 import type {
-  HandReviewHeroDecision,
   HandReviewReport,
   HandReviewSessionContext,
 } from './types';
@@ -89,14 +88,22 @@ function round1(n: number): number {
   return Math.round(n * 10) / 10;
 }
 
-function collectDecisions(report: HandReviewReport): HandReviewHeroDecision[] {
-  const out: HandReviewHeroDecision[] = [];
-  for (const st of report.streets) {
-    for (const dec of st.heroDecisions) {
-      out.push(dec);
+// Cached reports share their streets even when current session reads or bookmarks change.
+const handGrades = new WeakMap<HandReviewReport['streets'], ReturnType<typeof countGrades>>();
+
+function countGrades(streets: HandReviewReport['streets']) {
+  const counts = { optimal: 0, acceptable: 0, inaccuracy: 0, mistake: 0 };
+  const mistakes = { preflop: 0, flop: 0, turn: 0, river: 0 };
+  for (const section of streets) {
+    for (const decision of section.heroDecisions) {
+      if (decision.verdict === 'unpriced') continue;
+      counts[decision.verdict]++;
+      if (decision.verdict === 'mistake' && decision.street in mistakes) {
+        mistakes[decision.street as keyof typeof mistakes]++;
+      }
     }
   }
-  return out;
+  return { counts, mistakes };
 }
 
 const STREET_LABEL_ZH: Record<'preflop' | 'flop' | 'turn' | 'river', string> = {
@@ -136,33 +143,16 @@ export function buildSessionReviewSummary(
   const itemByHand = new Map<number, SessionKeyHandItem>();
 
   for (const report of sorted) {
-    const decisions = collectDecisions(report);
-    let handMistakes = 0;
-    let handInaccuracies = 0;
-    let handOptimals = 0;
-
-    for (const d of decisions) {
-      totalDecisions += 1;
-      if (d.verdict === 'optimal') {
-        optimalDecisions += 1;
-        handOptimals += 1;
-      } else if (d.verdict === 'acceptable') {
-        acceptableDecisions += 1;
-      } else if (d.verdict === 'inaccuracy') {
-        inaccuracyDecisions += 1;
-        handInaccuracies += 1;
-      } else {
-        mistakeDecisions += 1;
-        handMistakes += 1;
-        if (
-          d.street === 'preflop' ||
-          d.street === 'flop' ||
-          d.street === 'turn' ||
-          d.street === 'river'
-        ) {
-          streetMistakeCounts[d.street] += 1;
-        }
-      }
+    const grades = handGrades.get(report.streets) ?? countGrades(report.streets);
+    handGrades.set(report.streets, grades);
+    const { optimal: handOptimals, acceptable, inaccuracy: handInaccuracies, mistake: handMistakes } = grades.counts;
+    totalDecisions += handOptimals + acceptable + handInaccuracies + handMistakes;
+    optimalDecisions += handOptimals;
+    acceptableDecisions += acceptable;
+    inaccuracyDecisions += handInaccuracies;
+    mistakeDecisions += handMistakes;
+    for (const street of ['preflop', 'flop', 'turn', 'river'] as const) {
+      streetMistakeCounts[street] += grades.mistakes[street];
     }
 
     if (handMistakes > 0 || handInaccuracies > 0) {
@@ -390,7 +380,7 @@ export function buildSessionReviewSummary(
     );
   } else if (mistakeDecisions > 0) {
     sessionLeaks.push(
-      `本场出现 ${mistakeDecisions} 次关键失误${inaccuracyDecisions > 0 ? `与 ${inaccuracyDecisions} 次轻微偏差` : ''}，多集中在边际牌防守与底池赔率评估。`
+      `本场出现 ${mistakeDecisions} 次关键失误${inaccuracyDecisions > 0 ? `与 ${inaccuracyDecisions} 次轻微偏差` : ''}，可按街道逐手查看当时的行动和依据。`
     );
   }
 
