@@ -339,6 +339,8 @@ export function generateHandReview(params: GenerateHandReviewParams): HandReview
         const share = !context.canRaise && context.activeOpponents === 1 && toCallBefore > 0
           ? preflopShowdown(heroHoleCards, lines.opponentLines[0], facingBetBB) : undefined;
         const mix = getGtoPreflopMix({
+          threeBetDefense: lines.threeBetDefense,
+          buttonOpenPosition: lines.heroLine?.buttonOpenPosition,
           ...context,
           potOddsPct: Number((potOdds * 100).toFixed(1)),
           holeCards: heroHoleCards,

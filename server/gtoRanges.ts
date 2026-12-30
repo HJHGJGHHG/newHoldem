@@ -342,7 +342,7 @@ function comboIndex(a: number, b: number): number {
 }
 
 function preflopWeights(line: OpponentLine): Float64Array {
-  const key = [line.position, line.headsUp, line.opener, line.depthBB, ...line.preflop,
+  const key = [line.position, line.headsUp, line.opener, line.buttonOpenPosition, line.depthBB, ...line.preflop,
     ...(line.facingBB ?? [])].join('/');
   const cached = priorCache.get(key);
   if (cached) return cached;
@@ -356,6 +356,7 @@ function preflopWeights(line: OpponentLine): Float64Array {
       const facingRaises = action === 'open' ? 0 : action === 'threeBet' || action === 'flat' ? 1
         : action === 'call4' ? 3 : 2;
       const mix = getGtoPreflopMixForKey({
+        buttonOpenPosition: line.buttonOpenPosition,
         handKey, position: line.position, isHeadsUp: !!line.headsUp, canCheck: false,
         effectiveStackBB: line.depthBB || 100, facingRaises,
         facingBetBB: line.facingBB?.[i] ?? [1, 2.5, 9, 22][facingRaises],

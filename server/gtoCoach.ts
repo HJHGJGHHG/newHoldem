@@ -125,16 +125,20 @@ export function evaluateGtoSpot(
 
   // --- Preflop Evaluation ---
   if (communityCards.length === 0) {
+    const buttonDefense = position === 'BTN' && !!raw.heroLine?.buttonOpenPosition && facingRaises === 1;
+    const facingBetBB = raw.threeBetDefense?.raiseBB ?? (buttonDefense ? toCall : toCall + bigBlind) / bigBlind;
     const mix = getGtoPreflopMix({
       holeCards,
       position,
       facingRaises,
-      facingBetBB: (toCall + bigBlind) / bigBlind,
+      facingBetBB,
       effectiveStackBB,
       isHeadsUp: opponents === 1,
       activeOpponents: opponents,
       potOddsPct: Number((potOdds * 100).toFixed(1)),
       canCheck: toCall === 0,
+      threeBetDefense: raw.threeBetDefense,
+      buttonOpenPosition: raw.heroLine?.buttonOpenPosition,
       coldFacingThreeBet: raw.coldFacingThreeBet === true,
       canRaise: raw.canRaise !== false && toCall < effectiveStack,
     });
@@ -150,7 +154,7 @@ export function evaluateGtoSpot(
             ? position === 'SB'
               ? 3
               : 2.5
-            : Number((((toCall + bigBlind) / bigBlind) * (position === 'SB' || position === 'BB' ? 3.5 : 3)).toFixed(1));
+            : Number((facingBetBB * (position === 'SB' || position === 'BB' ? 3.5 : 3)).toFixed(1));
     } else if (toCall === 0) {
       recommendedAction = 'check';
     } else if (mix.call >= mix.fold && mix.call > 0) {

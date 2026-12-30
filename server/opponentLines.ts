@@ -1,5 +1,45 @@
-import type { HandReplayAction, OpponentLine, StreetPhase } from '../src/shared/types';
+import type { HandReplayAction, OpponentLine, StreetPhase, ThreeBetDefense } from '../src/shared/types';
 import { normalizeToGtoPosition } from '../src/shared/gtoPreflopRanges';
+
+// The button must be the first player with the opportunity to cold-call the
+// open after intervening folds. Later streets retain this original context.
+export function buttonOpenRaiser(actions: HandReplayAction[], buttonId: string) {
+  let opener: string | undefined;
+  for (const action of actions) {
+    if (action.street !== 'preflop') break;
+    if (action.playerId === buttonId) return opener;
+    if (action.actionType === 'fold' || action.actionType === 'blind') continue;
+    if (opener || action.actionType !== 'raise' || action.isFullRaise === false ||
+        action.isAllIn || /all-in|全下/i.test(action.actionLabel)) return undefined;
+    opener = action.playerId;
+  }
+  return opener;
+}
+
+// Only a six-handed, unopened pot with one full re-raise and no third
+// player invested voluntarily. Blinds may contribute to either raise.
+export function originalOpenerDefense(actions: HandReplayAction[], hero: string,
+  positions: Map<string, string>, bb: number): ThreeBetDefense | undefined {
+  if (positions.size !== 6 || bb <= 0) return undefined;
+  const paid = new Map<string, number>();
+  let openBB = 0;
+  let spot: ThreeBetDefense | undefined;
+  for (const a of actions) {
+    if (a.street !== 'preflop') return undefined;
+    const total = (paid.get(a.playerId) ?? 0) + a.amountAdded;
+    paid.set(a.playerId, total);
+    if (a.actionType === 'blind' || a.actionType === 'fold') continue;
+    if (a.actionType !== 'raise' || a.isFullRaise === false || a.isAllIn ||
+        /all-in|全下/i.test(a.actionLabel)) return undefined;
+    if (!openBB && a.playerId === hero) openBB = total / bb;
+    else if (openBB && !spot && a.playerId !== hero && total / bb >= 2 * openBB - 1) {
+      const label = positions.get(a.playerId);
+      if (!label) return undefined;
+      spot = { openBB, raiseBB: total / bb, raiser: normalizeToGtoPosition(label) };
+    } else return undefined;
+  }
+  return spot;
+}
 
 // Use only public actions before the decision. In particular the final list
 // of folded players in a replay is not the list of live opponents now.
@@ -13,6 +53,11 @@ export function opponentLines(
       depthBB: Math.round(depthBB * 10) / 10, facingBB: [],
       position: normalizeToGtoPosition(position), headsUp: positions.size === 2, preflop: [],
     });
+  }
+  const button = [...lines.entries()].find(([, line]) => line.position === 'BTN');
+  if (button) {
+    const openerId = buttonOpenRaiser(actions, button[0]);
+    if (openerId) button[1].buttonOpenPosition = lines.get(openerId)?.position;
   }
   let raises = 0;
   let opener: OpponentLine['position'] | undefined;
@@ -60,7 +105,9 @@ export function opponentLines(
   for (const line of lines.values()) line.opener = opener;
   const heroLine = lines.get(hero);
   lines.delete(hero);
-  return { heroLine, opponentLines: Array.from(lines.values()) };
+  const threeBetDefense = street === 'preflop' && lines.size === 1
+    ? originalOpenerDefense(actions, hero, positions, bigBlind) : undefined;
+  return { heroLine, opponentLines: Array.from(lines.values()), threeBetDefense };
 }
 
 export function parseOpponentLines(raw: unknown, street: StreetPhase): OpponentLine[] | undefined {
@@ -73,6 +120,7 @@ export function parseOpponentLines(raw: unknown, street: StreetPhase): OpponentL
     headsUp: line?.headsUp === true,
     depthBB: finite(line?.depthBB, 5000),
     facingBB: Array.isArray(line?.facingBB) ? line.facingBB.slice(0, 6).map((n: unknown) => finite(n, 5000) ?? 1) : undefined,
+    buttonOpenPosition: ['UTG', 'HJ', 'CO'].includes(line?.buttonOpenPosition) ? line.buttonOpenPosition : undefined,
     opener: typeof line?.opener === 'string' ? normalizeToGtoPosition(line.opener) : undefined,
     flopSize: finite(line?.flopSize, 5), turnSize: finite(line?.turnSize, 5),
     flopRaised: line?.flopRaised === true, turnRaised: line?.turnRaised === true,

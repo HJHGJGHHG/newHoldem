@@ -152,6 +152,11 @@ const GTO_PRIORS = {
   turnBarrel: { mean: 0.54, kappa: 6 },
 } as const;
 
+export function threeBetRangeShift(read: OpponentExploitRead) {
+  const prior = GTO_PRIORS.threeBet.mean;
+  return read.metricConfidence.threeBet * Math.max(-1, Math.min(1, (read.posterior.threeBetPosterior - prior) / prior));
+}
+
 // Data weight in each Beta posterior. A hand is not an opportunity to
 // fold to a 3-bet unless the player actually faced one.
 function metricWeights(s?: SessionOpponentStats): OpponentExploitRead['metricConfidence'] {

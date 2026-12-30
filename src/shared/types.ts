@@ -166,6 +166,7 @@ export interface OpponentLine {
   depthBB?: number;
   facingBB?: number[];
   opener?: import('./gtoPreflopRanges').GtoPosition;
+  buttonOpenPosition?: import('./gtoPreflopRanges').GtoPosition;
   flopSize?: number;
   turnSize?: number;
   flopRaised?: boolean;
@@ -190,7 +191,13 @@ export interface RiverSolution {
   }[];
 }
 
+export interface ThreeBetDefense {
+  openBB: number;
+  raiseBB: number;
+  raiser: import('./gtoPreflopRanges').GtoPosition;
+}
 export interface DecisionContext {
+  threeBetDefense?: ThreeBetDefense;
   heroLine?: OpponentLine;
   opponentLines?: OpponentLine[];
   canRaise?: boolean;

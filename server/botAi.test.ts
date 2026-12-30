@@ -1,3 +1,4 @@
+import { NEUTRAL_EXPLOIT_PLAN } from './opponentProfiler';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -869,4 +870,84 @@ test('heads-up BB defends more against small opens, without loosening full-ring 
   assert.ok(medium.call < small.call && medium.call > large.call);
   assert.equal(getGtoPreflopMix({ ...base, isHeadsUp: false }).call, 0);
   assert.equal(getGtoPreflopMix({ ...base, facingBetBB: 100, canRaise: false }).call, 0);
+});
+
+test('button mixes flats and 3-bets based on opening seat, price and personality', () => {
+  function frequencies(openSeat: number, openBB: number, name: string) {
+    const table = createTableState('BUTTON', 10, 20, 4000);
+    const stacks = [1537, 4100, 4000, 6290, 4103, 3970];
+    stacks.forEach((chips, seat) => addPlayerToTable(table, {
+      id: String(seat), name: seat === 0 ? name : String(seat), chips, isBot: seat === 0,
+    }));
+    startNewHand(table, () => .42);
+    while (table.currentTurnPlayerId !== '0') {
+      const actor = table.currentTurnPlayerId!;
+      assert.ok(applyPlayerAction(table, actor, actor === String(openSeat)
+        ? { type: 'raise', amount: openBB * table.bigBlind } : { type: 'fold' }).ok);
+    }
+    table.players[0].holeCards = [{ rank: 14, suit: 'hearts' }, { rank: 4, suit: 'hearts' }];
+    let call = 0, raise = 0;
+    for (let i = 0; i < 200; i++) {
+      const action = chooseBotAction(table, '0', () => (i + .5) / 200);
+      if (action.type === 'call') call++;
+      if (action.type === 'raise') raise++;
+    }
+    return { call, raise, fold: 200 - call - raise };
+  }
+
+  const early = frequencies(3, 3.5, '周屿');
+  const late = frequencies(5, 2.5, '周屿');
+  assert.ok(early.call > 50 && early.raise > 30 && early.fold > 20);
+  assert.ok(frequencies(5, 3.5, '周屿').call > early.call);
+  assert.ok(late.fold < early.fold && frequencies(3, 6, '周屿').fold > early.fold);
+  assert.ok(frequencies(3, 3.5, '陆沉').call > early.call);
+  assert.ok(frequencies(3, 3.5, '林澈').fold > early.fold);
+});
+
+test('button defense distinguishes suited families and limits flats to ordinary opens', () => {
+  const base = { position: 'BTN' as const, buttonOpenPosition: 'CO' as const, facingRaises: 1,
+    facingBetBB: 2.5, effectiveStackBB: 100, isHeadsUp: false, canCheck: false };
+  for (const [hi, lo] of [[14, 4], [9, 9], [8, 7], [12, 10]] as const) {
+    const holeCards: Card[] = [{ rank: hi, suit: 'clubs' }, { rank: lo, suit: hi === lo ? 'spades' : 'clubs' }];
+    const mix = getGtoPreflopMix({ ...base, holeCards });
+    assert.ok(mix.call > .35 && mix.raise > 0);
+    assert.ok(Math.abs(mix.call + mix.fold + mix.raise - 1) < 1e-9);
+    assert.ok(mix.call > getGtoPreflopMix({ ...base, effectiveStackBB: 20, holeCards }).call);
+  }
+  const holeCards: Card[] = [{ rank: 14, suit: 'clubs' }, { rank: 4, suit: 'clubs' }];
+  assert.equal(getGtoPreflopMix({ ...base, buttonOpenPosition: undefined, holeCards }).call, 0);
+  assert.equal(getGtoPreflopMix({ ...base, canRaise: false, holeCards }).call, 0);
+  assert.equal(getGtoPreflopMix({ ...base, facingBetBB: 20, holeCards }).call, 0);
+  assert.equal(getGtoPreflopMix({ ...base, holeCards: [holeCards[0], { rank: 4, suit: 'diamonds' }] }).fold, 1);
+});
+
+test('CO with AJo facing a BTN 3-bet responds to the actual price and the opponent range', () => {
+  function calls(size: number, width = 0, name = '陆沉', stacks = 4000) {
+    const state = createTableState('CO-v-BTN', 10, 20, stacks);
+    for (let seat = 0; seat < 6; seat++) {
+      addPlayerToTable(state, { id: String(seat), name: seat === 5 ? name : String(seat), chips: stacks, isBot: true });
+    }
+    startNewHand(state, () => .42);
+    state.players[5].holeCards = [{ suit: 'clubs', rank: 14 }, { suit: 'hearts', rank: 11 }];
+    for (const action of [
+      { type: 'fold' }, { type: 'fold' }, { type: 'raise', amount: 60 },
+      { type: 'raise', amount: size * 20 }, { type: 'fold' }, { type: 'fold' },
+    ] as const) assert.ok(applyPlayerAction(state, state.currentTurnPlayerId!, action).ok);
+    assert.equal(state.currentTurnPlayerId, '5');
+    let count = 0;
+    for (let i = 0; i < 200; i++) {
+      const decision = chooseBotAction(state, '5', () => (i + .5) / 200, {
+        buildExploitPlan: () => NEUTRAL_EXPLOIT_PLAN, threeBetWidth: () => width,
+      });
+      if (decision.type === 'call') count++;
+    }
+    return count;
+  }
+  const rates = [5, 6, 7, 8, 9].map(s => calls(s));
+  assert.ok(rates.every((rate, i) => !i || rate < rates[i - 1]));
+  assert.ok(calls(8, -1) < rates[3] && calls(8, 1) > rates[3]);
+  assert.ok(calls(8, 0, '林澈') < rates[3]);
+  assert.equal(calls(30), 0);
+  // At 8 BB the existing short-stack shove range calls AJo.
+  assert.equal(calls(8, -1, '陆沉', 160), 200);
 });

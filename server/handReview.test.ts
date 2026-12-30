@@ -587,3 +587,70 @@ test('royal flush on board always calls and the same action keeps its EV across 
     }
   }
 });
+
+test('button defense in review and workbench uses only action before the button', async () => {
+  for (const line of ['open', 'flat', 'limp', 'threeBet', 'jam'] as const) {
+    const table = createTableState('BUTTON_REVIEW', 10, 20, 2000);
+    for (let i = 0; i < 6; i++) {
+      addPlayerToTable(table, { id: String(i), name: String(i), chips: i === 5 && line === 'jam' ? 70 : 2000, isBot: true });
+    }
+    startNewHand(table, () => .42);
+    table.players[0].holeCards = [{ rank: 14, suit: 'hearts' }, { rank: 4, suit: 'hearts' }];
+    const act = (type: 'raise' | 'call' | 'fold', amount?: number) =>
+      assert.ok(applyPlayerAction(table, table.currentTurnPlayerId!, { type, amount }).ok);
+    act(line === 'limp' ? 'call' : line === 'threeBet' || line === 'flat' ? 'raise' : 'fold', 50);
+    act('fold');
+    act(line === 'flat' ? 'call' : 'raise', line === 'threeBet' ? 180 : line === 'jam' ? 70 : 50);
+    assert.equal(table.currentTurnPlayerId, '0');
+    act('fold');
+    while (table.phase === 'preflop') act('fold');
+    while (table.phase !== 'showdown') {
+      assert.ok(applyPlayerAction(table, table.currentTurnPlayerId!, { type: 'check' }).ok);
+    }
+    const report = generateHandReview({ record: table.handHistory[0], heroId: '0' })!;
+    const decision = report.streets[0].heroDecisions[0];
+    assert.equal(decision.evidence.heroLine?.buttonOpenPosition, line === 'open' ? 'CO' : undefined);
+    if (line === 'open') {
+      assert.ok(decision.evidence.preflopMix!.call >= 70);
+      const solved = await solveGtoSpotServer(buildSpotAnalysisRequestPayload(report, decision));
+      assert.ok(solved.ok);
+      assert.equal(solved.data.recommendedAction, 'call');
+    } else {
+      assert.equal(decision.evidence.preflopMix!.call, 0);
+    }
+  }
+});
+
+test('CO opener gets the small 3-bet price in review and the server matrix, squeeze stays separate', async () => {
+  for (const squeeze of [false, true]) {
+    const t = createTableState('CO-v-BTN', 10, 20, 4000);
+    for (let seat = 0; seat < 6; seat++) addPlayerToTable(t, {
+      id: String(seat), name: String(seat), chips: 4000, isBot: true,
+    });
+    startNewHand(t, () => .42);
+    t.players[5].holeCards = [{ suit: 'clubs', rank: 14 }, { suit: 'hearts', rank: 11 }];
+    const act = (type: 'raise' | 'call' | 'fold', amount?: number) =>
+      assert.ok(applyPlayerAction(t, t.currentTurnPlayerId!, { type, amount }).ok);
+    act('fold'); act('fold'); act('raise', 60);
+    if (squeeze) act('call');
+    act('raise', 160);
+    while (t.currentTurnPlayerId !== '5') act('fold');
+    act('fold');
+    if (squeeze) act('fold');
+    const report = generateHandReview({ record: t.handHistory[0], heroId: '5' })!;
+    const decision = report.streets[0].heroDecisions[1];
+    const expected = decision.evidence.preflopMix!.call;
+    if (squeeze) {
+      assert.equal(decision.evidence.threeBetDefense, undefined);
+      assert.equal(expected, 0);
+    } else {
+      assert.equal(decision.evidence.potOddsPct, 28.6);
+      assert.deepEqual(decision.evidence.threeBetDefense, { openBB: 3, raiseBB: 8, raiser: 'BTN' });
+      assert.ok(expected > 0 && expected < 50);
+      const result = await solveGtoSpotServer(buildSpotAnalysisRequestPayload(report, decision));
+      assert.ok(result.ok);
+      const cell = result.data.gtoMatrix.find(c => c.hand === 'AJo')!;
+      assert.ok(Math.abs(cell.mix.call - expected) <= 1);
+    }
+  }
+});

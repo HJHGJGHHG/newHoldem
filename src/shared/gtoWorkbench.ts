@@ -1135,6 +1135,8 @@ export function buildCanonical169Matrix(params: BuildMatrixParams): RangeMatrixC
       if (street === 'preflop') {
         // Use the EXACT shared 6-Max / HU / Nash 169-hand GTO preflop blueprint!
         const mix = getGtoPreflopMixForKey({
+          threeBetDefense: params.threeBetDefense,
+          buttonOpenPosition: params.heroLine?.buttonOpenPosition,
           handKey: hand,
           position: gtoPos,
           facingRaises: preflopFacingRaises,
@@ -1979,6 +1981,7 @@ export function buildSpotAnalysisRequestPayload(
     toCallChips: decision.evidence.toCall,
     effectiveStackChips: decision.evidence.effectiveStackChips ?? Math.round(potBefore * spr),
     canRaise: decision.evidence.canRaise,
+    threeBetDefense: decision.evidence.threeBetDefense,
     coldFacingThreeBet: decision.evidence.coldFacingThreeBet,
     activeOpponents: decision.evidence.activeOpponents,
     inPosition: decision.evidence.inPosition,

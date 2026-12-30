@@ -1,5 +1,6 @@
 import { pricePreflopDefense } from './preflopPrice';
-import { opponentLines } from './opponentLines';
+import { buttonOpenRaiser, opponentLines, originalOpenerDefense } from './opponentLines';
+import { smallThreeBetCall } from '../src/shared/gtoPreflopRanges';
 import { resolveSeatPositions } from '../src/shared/tableOverview';
 import { postflopStrategy } from './postflopStrategy';
 import { evaluateBestHand } from '../src/shared/handEvaluator';
@@ -10,6 +11,7 @@ import {
   analyzeBoardTexture,
   computeGeometricBetFraction,
   getGtoPreflopMix,
+  normalizeToGtoPosition,
   toCanonicalHandKey,
   type GtoPosition,
 } from './gtoRanges';
@@ -729,7 +731,7 @@ export function chooseBotAction(
   state: TableState,
   botId: string,
   rng: () => number = Math.random,
-  profiler?: Pick<SessionOpponentProfiler, 'buildExploitPlan'> & { readPressure?: (id: string) => number },
+  profiler?: Pick<SessionOpponentProfiler, 'buildExploitPlan'> & { readPressure?: (id: string) => number; threeBetWidth?: (id: string) => number },
   onStrategy?: (strategy: ReturnType<typeof postflopStrategy>) => void,
   tilt?: import('./gtoRanges').RangeTilt,
   training = false
@@ -815,8 +817,13 @@ export function chooseBotAction(
     const coldFacingThreeBet = facingRaises === 2 && !state.currentHandActions.some(
       (a) => a.street === 'preflop' && a.playerId === botId && a.actionType !== 'blind'
     );
+    const cleanButtonOpen = position === 'BTN' && facingRaises === 1 && raiser && !raiser.allIn &&
+      buttonOpenRaiser(state.currentHandActions, botId) === raiser.id;
+    const openerLabel = cleanButtonOpen ? resolveSeatPositions(state).get(raiser.id) : undefined;
+    const buttonOpenPosition = openerLabel ? normalizeToGtoPosition(openerLabel) : undefined;
     const gtoMix = getGtoPreflopMix({
       coldFacingThreeBet,
+      buttonOpenPosition,
       activeOpponents,
       potOddsPct: Number((100 * callAmt / (contestablePot + callAmt)).toFixed(1)),
       canRaise: available.canRaise,
@@ -957,13 +964,22 @@ export function chooseBotAction(
         key, raise: raiseFreq, call: callFreq, style: personality.name,
         facingOpen: facingRaises === 1, raiseToBB: facingBetBB, openToBB: (facingRaises >= 3 ? previousRaiseTo : openTo) / state.bigBlind,
         facingFourBet: facingRaises >= 3,
-        extraPressure: positionPressure + profilePressure + Math.min(3, pendingOpponents) * .045,
+        buttonSingleOpen: !!buttonOpenPosition,
+        extraPressure: profilePressure + (buttonOpenPosition ? 0 : positionPressure + Math.min(3, pendingOpponents) * .045),
         potOdds: callAmt / potAfterCall,
         spr: Math.max(0, effectiveStack - bot.currentBet - callAmt) / potAfterCall,
         inPosition, cold: coldFacingThreeBet,
       });
       raiseFreq = mix.raise;
       callFreq = mix.call;
+    }
+    if (facingRaises === 2 && activeOpponents === 1 && raiser && !raiser.allIn && !isHeadsUp) {
+      const spot = originalOpenerDefense(state.currentHandActions, botId, resolveSeatPositions(state), state.bigBlind);
+      if (spot) {
+        const floor = smallThreeBetCall(key, position, spot, 100 * callAmt / potAfterCall, effectiveStackBB,
+          training ? 0 : profiler?.threeBetWidth?.(raiser.id), training ? 0 : personality.looseness);
+        callFreq = Math.min(1 - raiseFreq, Math.max(callFreq, floor));
+      }
     }
     if (r < raiseFreq) {
       if (

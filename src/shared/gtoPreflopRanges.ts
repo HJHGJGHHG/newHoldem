@@ -10,7 +10,8 @@
  * preflop street evidence, and the interactive 13x13 GTO matrix.
  */
 
-import type { Card } from './types';
+import type { Card, ThreeBetDefense } from './types';
+import threeBetEquity from './threeBetEquity.json';
 
 export type GtoPosition = 'UTG' | 'HJ' | 'CO' | 'BTN' | 'SB' | 'BB';
 
@@ -193,6 +194,27 @@ const VS_RFI_3BET_IP = parseRangeSpec(
 const VS_RFI_CALL_IP = parseRangeSpec(
   'TT-88:0.2,77-66:0.1,ATs:0.1,KJs:0.12,QJs:0.2,JTs:0.2,T9s:0.15,98s:0.1'
 );
+// Practice frequencies for a deep button facing one ordinary open with both blinds
+// behind. Each row gives [3-bet, call] versus an early opener and versus CO.
+type ButtonFrequencies = readonly [number, number, number, number];
+const buttonDefense = new Map<string, ButtonFrequencies>();
+for (const [hands, earlyRaise, earlyCall, lateRaise, lateCall] of [
+  ['A5s', .48, .42, .52, .48],
+  ['A4s', .34, .53, .24, .76],
+  ['A3s-A2s', .16, .36, .28, .66],
+  ['A9s-A6s', .06, .40, .16, .78],
+  ['AJs-ATs,KQs', .43, .53, .57, .43],
+  ['KJs-KTs,QJs-QTs,JTs', .20, .51, .30, .66],
+  ['T9s,98s,87s,76s,65s', .09, .30, .15, .55],
+  ['TT-88', .24, .70, .38, .62],
+  ['77-55', .05, .57, .12, .76],
+  ['44-22', .02, .32, .03, .57],
+] as const) {
+  for (const key of parseRangeSpec(hands).keys()) {
+    buttonDefense.set(key, [earlyRaise, earlyCall, lateRaise, lateCall]);
+  }
+}
+
 const COLD_4BET = parseRangeSpec('AA-KK,QQ:0.7,AKs:0.85,AKo:0.45,A5s:0.08');
 
 // BB Defense vs Open Raise (wide call + polarized 3-bet because BB closes action with pot odds)
@@ -246,6 +268,8 @@ const NASH_CALL_SHOVE_12BB = parseRangeSpec(
  * 169-hand key ('AA', 'AKs', '72o', etc.).
  */
 interface PreflopSpot {
+  threeBetDefense?: ThreeBetDefense;
+  buttonOpenPosition?: GtoPosition;
   coldFacingThreeBet?: boolean;
   potOddsPct?: number;
   activeOpponents?: number;
@@ -259,9 +283,44 @@ interface PreflopSpot {
   canCheck: boolean;
 }
 
+const unit = (n: number) => Math.max(0, Math.min(1, n));
+
+// Add a call option when the price moves below the normal 3-bet size.
+// Showdown equity is discounted for future betting, especially with an
+// offsuit bluff-catcher playing deep and out of position.
+export function smallThreeBetCall(key: string, position: GtoPosition, spot: ThreeBetDefense,
+  potOddsPct: number, depth: number, readShift = 0, looseness = 0) {
+  const openWeight = RFI_RANGES[position].get(key) ?? 0;
+  const equity = (threeBetEquity as Record<string, number[]>)[key];
+  if (!openWeight || !equity || depth <= 20 || spot.raiseBB >= 30 || spot.raiseBB >= depth * .4) return 0;
+  const inPosition = spot.raiser === 'SB' || (spot.raiser === 'BB' && position !== 'SB');
+  const standard = (inPosition ? 4 : 3) + .5 * Math.max(0, readShift);
+  const discount = unit((standard - spot.raiseBB / spot.openBB) / .8);
+  if (!discount) return 0;
+  const late = position === 'CO' || position === 'BTN' || position === 'SB';
+  const width = Math.max(0, Math.min(2, (late ? 1.1 : position === 'HJ' ? .7 : .3) +
+    (inPosition && late ? .25 : 0) + readShift));
+  const [tight, middle, wide] = equity;
+  const share = (width <= 1 ? tight + width * (middle - tight) : middle + (width - 1) * (wide - middle)) / 1000;
+  const offsuit = key.endsWith('o');
+  const deep = unit((depth - 75) / 125);
+  const realization = (inPosition ? .87 : .77) + (offsuit ? -.07 - .035 * deep : .045);
+  const margin = share * realization - potOddsPct / 100 + looseness * .22;
+  return openWeight * unit((depth - 20) / 25) * discount * unit(.5 + margin / .12);
+}
+
 export function getGtoPreflopMixForKey(params: PreflopSpot): PreflopActionMix {
   const mix = preflopBlueprint(params);
-  if (params.canRaise !== false) return mix;
+  if (params.canRaise !== false) {
+    if (params.threeBetDefense && params.facingRaises === 2 && !params.coldFacingThreeBet &&
+        params.activeOpponents === 1 && params.potOddsPct !== undefined) {
+      const floor = smallThreeBetCall(params.handKey, params.position, params.threeBetDefense,
+        params.potOddsPct, params.effectiveStackBB);
+      const call = Math.min(1 - mix.raise, Math.max(mix.call, floor));
+      return { raise: mix.raise, call, fold: Math.max(0, 1 - mix.raise - call) };
+    }
+    return mix;
+  }
   if (params.canCheck) return { raise: 0, call: 1, fold: 0 };
   // With one opponent and no betting left, only the outstanding chips are
   // at risk. A nearly covered all-in can cost less than 1/10 of the final pot.
@@ -352,6 +411,22 @@ function preflopBlueprint(params: PreflopSpot): PreflopActionMix {
       ? (HU_BB_SMALL_OPEN.get(key) ?? 0) * Math.min(1, Math.max(0, (3.5 - facingBetBB) / 1.5))
       : 0;
     const rawCall = Math.max(extra, callMap.get(key) ?? 0) * sizeTighten * (isBB ? 1.0 : posTighten);
+
+    // Blend toward deep-stack frequencies as implied odds improve. Preserve
+    // the generic chart for short stacks, re-raises and unobserved action lines.
+    const row = buttonDefense.get(key);
+    const opener = params.buttonOpenPosition;
+    if (row && position === 'BTN' && !isHeadsUp && params.canRaise !== false &&
+        effectiveStackBB > 15 && (opener === 'UTG' || opener === 'HJ' || opener === 'CO')) {
+      const late = opener === 'CO' ? 1 : opener === 'HJ' ? .5 : 0;
+      const depth = Math.min(1, (effectiveStackBB - 15) / 45);
+      const sizeRatio = Math.max(1, facingBetBB) / 2.5;
+      const btnRaise = (row[0] + late * (row[2] - row[0])) / Math.max(1, sizeRatio ** .7);
+      const btnCall = (row[1] + late * (row[3] - row[1])) / sizeRatio;
+      const raise = rawRaise + depth * (btnRaise - rawRaise);
+      const call = Math.min(1 - raise, rawCall + depth * (btnCall - rawCall));
+      return { raise, call, fold: Math.max(0, 1 - raise - call) };
+    }
 
     const raise = Math.min(1, rawRaise);
     const call = Math.min(1 - raise, rawCall);

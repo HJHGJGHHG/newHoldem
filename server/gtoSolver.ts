@@ -157,6 +157,11 @@ export function validateSpotRequest(
       facingBetBB: typeof r.facingBetBB === 'number' && Number.isFinite(r.facingBetBB) ? Math.max(0, Math.min(500, r.facingBetBB)) : undefined,
       isHeadsUp: typeof r.isHeadsUp === 'boolean' ? r.isHeadsUp : undefined,
       canRaise: r.canRaise !== false && toCallChips < effectiveStackChips,
+      threeBetDefense: r.threeBetDefense && Number.isFinite(r.threeBetDefense.openBB) &&
+        r.threeBetDefense.openBB > 1 && Number.isFinite(r.threeBetDefense.raiseBB) &&
+        r.threeBetDefense.raiseBB >= 2 * r.threeBetDefense.openBB - 1 &&
+        ['HJ','CO','BTN','SB','BB'].includes(r.threeBetDefense.raiser)
+        ? { openBB: r.threeBetDefense.openBB, raiseBB: r.threeBetDefense.raiseBB, raiser: r.threeBetDefense.raiser } : undefined,
       coldFacingThreeBet: r.coldFacingThreeBet === true,
       activeOpponents: Math.max(1, Math.min(21, Math.floor(Number(r.activeOpponents) || 1))),
       inPosition: typeof r.inPosition === 'boolean' ? r.inPosition : undefined,
@@ -316,6 +321,8 @@ function synthesizeReportFromSpotRequest(req: GtoSpotAnalysisRequest): HandRevie
     }
     const mix = getGtoPreflopMix({
       holeCards: req.heroHoleCards,
+      threeBetDefense: req.threeBetDefense,
+      buttonOpenPosition: req.heroLine?.buttonOpenPosition,
       position: gtoPos,
       facingRaises: resolvedFacingRaises,
       facingBetBB: resolvedFacingBetBB,
@@ -429,6 +436,7 @@ function synthesizeReportFromSpotRequest(req: GtoSpotAnalysisRequest): HandRevie
               isHeadsUp: resolvedIsHeadsUp,
               heroIsPfa: req.heroIsPfa,
               canRaise: req.canRaise,
+              threeBetDefense: req.threeBetDefense,
               coldFacingThreeBet: req.coldFacingThreeBet,
               activeOpponents: req.activeOpponents,
               inPosition: req.inPosition,
@@ -478,7 +486,7 @@ export async function solveGtoSpotServer(
   const iso = canonicalizeSuitIsomorphism(visibleBoard, req.heroHoleCards);
   const potBB = req.potBeforeChips / Math.max(1, req.bigBlind);
   const cacheKey = [
-    'gto:v8', JSON.stringify(req.heroLine), JSON.stringify(req.opponentLines),
+    'gto:v9', JSON.stringify(req.threeBetDefense), JSON.stringify(req.heroLine), JSON.stringify(req.opponentLines),
     req.canRaise === false ? 'locked' : 'open',
     req.coldFacingThreeBet, req.activeOpponents, req.inPosition, req.isDonkSpot,
     req.checkedBeforeBet, req.priorBarrels, req.heroIsPfa, req.facingBetBB, req.heroBetChips,

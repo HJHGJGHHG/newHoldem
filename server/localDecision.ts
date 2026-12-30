@@ -1,5 +1,5 @@
 import { chooseBotAction } from './botAi';
-import { NEUTRAL_EXPLOIT_PLAN, type ExploitPlan, type SessionOpponentProfiler } from './opponentProfiler';
+import { NEUTRAL_EXPLOIT_PLAN, threeBetRangeShift, type ExploitPlan, type SessionOpponentProfiler } from './opponentProfiler';
 import type { RangeTilt } from './gtoRanges';
 import type { TableState, PlayerAction } from '../src/shared/types';
 import type { postflopStrategy } from './postflopStrategy';
@@ -10,6 +10,7 @@ export interface LocalTask {
   roll: number;
   plans: [string, ExploitPlan][];
   pressures?: Record<string, number>;
+  threeBetWidths?: Record<string, number>;
   tilt?: RangeTilt;
   training?: boolean;
 }
@@ -27,11 +28,13 @@ export function localTask(state: TableState, id: string, roll: number, profiler?
     currentHandActions: state.currentHandActions.map(a => ({...a, playerName: ''})),
     currentPotTimeline: state.currentPotTimeline.slice(),
   };
+  const threeBetWidths: Record<string, number> = {};
   const pressures = Object.fromEntries(state.players.filter(p => p.id !== id && !p.folded).map(p => {
     const read = profiler?.getOpponentRead(p.id);
+    if (read) threeBetWidths[p.id] = threeBetRangeShift(read);
     return [p.id, read ? read.confidence * Math.max(-.12, Math.min(.12, .20 - read.pfrRate)) : 0];
   }));
-  return { state: visible, id, roll, pressures, plans: profiler ? state.players.filter(p => p.id !== id && !p.folded)
+  return { state: visible, id, roll, pressures, threeBetWidths, plans: profiler ? state.players.filter(p => p.id !== id && !p.folded)
     .map(p => [p.id, profiler.buildExploitPlan(p.id)]) : [] };
 }
 
@@ -39,7 +42,7 @@ export function runLocal(task: LocalTask): LocalResult {
   const plans = new Map(task.plans);
   let strategy: LocalResult['strategy'];
   const action = chooseBotAction(task.state, task.id, () => task.roll,
-    { readPressure: id => task.pressures?.[id] ?? 0, buildExploitPlan: id => id && plans.get(id) || NEUTRAL_EXPLOIT_PLAN },
+    { threeBetWidth: id => task.threeBetWidths?.[id] ?? 0, readPressure: id => task.pressures?.[id] ?? 0, buildExploitPlan: id => id && plans.get(id) || NEUTRAL_EXPLOIT_PLAN },
     s => { strategy = s; }, task.tilt, task.training);
   return { action, strategy };
 }
